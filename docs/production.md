@@ -87,52 +87,80 @@ Publish. Done.
 
 To update: rebuild, upload the new `main.js` (overwrite or version it), and the next page load picks it up. Use cache-busting via query string or content-hashed filenames if you cache aggressively.
 
-### Strategy C: Upload to Webflow + paste a generated tag (`bun run deploy`)
+### Strategy C: Upload to Webflow (`bun run deploy`)
 
-Best for: avoiding hand-built tarballs and remote hosts. Webflow handles hosting; you copy-paste the script tag once per release.
+Best for: letting Webflow host the bundle.
 
-`bun run deploy` builds the bundle, uploads it to Webflow as a site asset, and prints a `<script>` tag pointing at the new asset URL. You paste that tag over the old one in Webflow's Footer Custom Code and publish.
+`bun run deploy` builds the bundle and uploads it to Webflow as a site asset. Getting the script onto the site works in one of two ways:
 
-Older `viteflow-bundle-*` assets are kept, because the live site uses the previous one until you publish the new tag. Once the new tag is live, you can delete old bundles by hand in the Assets panel.
+| | Paste the tag | OAuth app |
+|---|---|---|
+| Setup | A site token | Your own Webflow app, once per Workspace |
+| Each release | Paste the printed tag into Footer Code, publish | Nothing: deploy places the script and publishes |
+| Token | `WEBFLOW_API_TOKEN` | `WEBFLOW_OAUTH_TOKEN`, from `bun run login` |
 
-**Why not fully automatic?** Webflow's Custom Code API accepts only OAuth tokens from a Data Client App; personal API tokens get `403 invalid_auth_version`.
+With `WEBFLOW_OAUTH_TOKEN` set, deploy uses the app. Remove it to go back to pasting. Webflow accepts only OAuth tokens on its Custom Code API, so a site token can't skip the paste.
 
-**Setup:**
+Both ways need the **Site ID** from **Site Settings → General → Site ID** in `.env.local`, which you create by copying `.env.example`:
 
-1. Create an API token in Webflow: **Site Settings → Apps & Integrations → API access → Generate API token**. Grant the `assets:write` scope.
+```
+WEBFLOW_SITE_ID=6123abc...
+```
 
-2. Find your **Site ID** at **Site Settings → General → Site ID**.
+For an EU-hosted site, also set `WEBFLOW_API_URL=https://api.eu.webflow.com/v2`.
 
-3. Copy `.env.example` to `.env.local` and fill in:
+#### Paste the tag
+
+1. Create a token at **Site Settings → Apps & Integrations → API access → Generate API token**. Grant the `assets:write` scope.
+2. Add it to `.env.local` as `WEBFLOW_API_TOKEN`.
+3. Run `bun run deploy`. It prints the tag:
 
    ```
-   WEBFLOW_API_TOKEN=...
-   WEBFLOW_SITE_ID=6123abc...
+   [viteflow] uploading dist/main.js (3.0 KB)…
+
+   Paste this over the old viteflow tag in Webflow → Site Settings → Custom Code →
+   Footer Code, then save and publish:
+
+   <script src="https://cdn.prod.website-files.com/.../viteflow-bundle-1714583290000.js.txt" data-viteflow-bundle defer></script>
    ```
 
-4. For an EU-hosted site, also set `WEBFLOW_API_URL=https://api.eu.webflow.com/v2`. The default is `https://api.webflow.com/v2`.
+4. Paste it into Footer Code, save, and publish.
 
-**Run:**
+#### OAuth app
+
+Set up the app once:
+
+1. As a Workspace admin, open **Workspace settings → Apps & Integrations → App Development** and create an app with the **Data Client** capability.
+2. Set the redirect URI to exactly `http://localhost:8976/callback`.
+3. Select the scopes `assets:write`, `sites:read`, `sites:write`, `custom_code:read` and `custom_code:write`.
+4. Copy the client ID and secret into `.env.local`:
+
+   ```
+   WEBFLOW_CLIENT_ID=...
+   WEBFLOW_CLIENT_SECRET=...
+   ```
+
+5. Run `bun run login`, open the link it prints, pick the site, and approve. The token is saved to `.env.local`.
+6. Run `bun run deploy` once. The first deploy only reaches staging. If you pasted a viteflow tag into Footer Code before, delete it now, or the code runs twice.
+
+After that:
 
 ```sh
-bun run deploy
+bun run deploy                # publishes to the webflow.io staging site
+bun run deploy --production   # publishes to staging and all custom domains
 ```
 
-You'll get output like:
+Publishing sends out everything that is staged in the Designer, including other people's unpublished changes.
 
-```
-[viteflow] uploading dist/main.js (3.0 KB)…
+An app that Webflow hasn't reviewed can only be installed in the Workspace that owns it. For a site in a client's Workspace, register the app there. Webflow allows one publish a minute, so wait before you follow a staging deploy with `--production`. Each deploy also registers a new version of the script, and Webflow caps a site at 800 registered scripts.
 
-Paste this over the old viteflow tag in Webflow → Site Settings → Custom Code →
-Footer Code, then save and publish:
+If Webflow refuses the script, deploy prints the tag to paste, so the upload is still usable.
 
-<script src="https://cdn.prod.website-files.com/.../viteflow-bundle-1714583290000.js.txt" data-viteflow-bundle defer></script>
-```
+#### How the upload works
 
-**How it works (and the one caveat):**
-
-- The bundle is uploaded as `viteflow-bundle-<timestamp>.js.txt`. Webflow's Assets API doesn't accept raw `.js`, but it accepts `.txt`. Browsers run `<script src="...txt">` tags fine because classic scripts don't strictly enforce JS MIME — but if Webflow's CDN ever starts sending `X-Content-Type-Options: nosniff` with `text/plain` for assets, this would stop working. Today (2026), it works reliably.
-- The asset filename includes a timestamp so each deploy gets a unique URL — no CDN cache invalidation gymnastics.
+- The bundle is uploaded as `viteflow-bundle-<timestamp>.js.txt`. Webflow's Assets API doesn't accept raw `.js`, but it accepts `.txt`. Browsers run `<script src="...txt">` tags because classic scripts don't enforce a JavaScript MIME type. If Webflow's CDN ever sends `X-Content-Type-Options: nosniff` with these files, this stops working.
+- Each deploy gets a unique URL, so no CDN cache needs clearing.
+- Older `viteflow-bundle-*` assets are kept, because the live site uses the previous one until you publish. Once the new bundle is live, you can delete old ones in the Assets panel.
 
 #### Cache-busting
 
@@ -200,7 +228,8 @@ All three strategies support rollback:
 
 - **Strategy A**: re-paste a previous version and re-publish. Webflow keeps a publish history under **Project Settings → Backups**.
 - **Strategy B**: revert to a previous file on your CDN, or change the script tag URL back to a prior version.
-- **Strategy C**: paste the previous tag again and publish. Its asset is still there unless you deleted it.
+- **Strategy C, pasted tag**: paste the previous tag again and publish. Its asset is still there unless you deleted it.
+- **Strategy C, OAuth app**: check out the version you want and deploy it again.
 
 Always tag releases (`git tag v1.2.3`) so you can build any past version with `git checkout v1.2.3 && bun run build`.
 

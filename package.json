@@ -4,10 +4,12 @@
 	"description": "Lean Webflow custom-code dev server with HMR + source maps.",
 	"type": "module",
 	"private": true,
+	"license": "MIT",
 	"scripts": {
 		"dev": "vite",
 		"build": "vite build",
 		"deploy": "vite build && bun viteflow/deploy.ts",
+		"login": "bun viteflow/login.ts",
 		"test": "bun test",
 		"typecheck": "tsc --noEmit",
 		"lint": "biome lint .",

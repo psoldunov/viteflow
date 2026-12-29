@@ -72,7 +72,7 @@ function createFakeSite(): Server {
 			case '/':
 				return html(
 					200,
-					'<h1>Home</h1><script defer src="https://cdn.example/b.js.txt" data-viteflow-bundle></script>',
+					'<h1>Home</h1><script defer src="https://cdn.example/b.js.txt" data-viteflow-bundle></script><script src="https://cdn.example/c.js.txt" integrity="sha384-x" crossorigin="anonymous" defer="true" data-viteflow-bundle="true"></script>',
 				);
 			case '/old':
 				res.writeHead(301, { location: '/new?from=old' });

@@ -162,8 +162,12 @@ WEBFLOW_STAGING_URL=https://my-other-staging.webflow.io
 PORT=4000
 
 # Deploy (`bun run deploy`):
-WEBFLOW_API_TOKEN=...
 WEBFLOW_SITE_ID=6123abc...
+# Either a site token, to paste the script tag yourself:
+WEBFLOW_API_TOKEN=...
+# or your own Webflow app; `bun run login` then adds WEBFLOW_OAUTH_TOKEN:
+WEBFLOW_CLIENT_ID=...
+WEBFLOW_CLIENT_SECRET=...
 # EU-hosted sites only (default: https://api.webflow.com/v2)
 WEBFLOW_API_URL=https://api.eu.webflow.com/v2
 ```
@@ -175,12 +179,14 @@ Precedence is always **env > config file**. `WEBFLOW_STAGING_URL` and `PORT` are
 | Webflow staging URL | `WEBFLOW_STAGING_URL` | `webflowStagingUrl` |
 | Dev server port | `PORT` | `port` |
 | Webflow Site ID (for deploy) | `WEBFLOW_SITE_ID` | *(env-only)* |
-| Webflow API token | `WEBFLOW_API_TOKEN` | *(env-only)* |
+| Webflow site token | `WEBFLOW_API_TOKEN` | *(env-only)* |
+| Webflow app credentials (for `bun run login`) | `WEBFLOW_CLIENT_ID`, `WEBFLOW_CLIENT_SECRET` | *(env-only)* |
+| Webflow OAuth token (wins over the site token) | `WEBFLOW_OAUTH_TOKEN` | *(env-only)* |
 | Webflow API base URL (for deploy) | `WEBFLOW_API_URL` | *(env-only)* |
 
 `openOnDev`, `locales` and `siteGsap` are config-only.
 
-`WEBFLOW_API_TOKEN` is read **only** by `viteflow/deploy.ts` — never by Vite or by your `/src` code — so it can't end up in `dist/main.js`.
+Only the deploy and login scripts use the tokens and app credentials. Your `/src` code can't read them, so they can't end up in `dist/main.js`.
 
 Supported env files (Vite convention, picked up automatically):
 

@@ -1,29 +1,25 @@
 /**
- * @file Uploads dist/main.js to Webflow as a site asset and prints the script
- * tag to paste. Run by `bun run deploy`, after the build.
+ * @file Uploads dist/main.js to Webflow as a site asset. With
+ * WEBFLOW_OAUTH_TOKEN set it also puts the script on the site and publishes;
+ * without it, it prints the script tag to paste. Run by `bun run deploy`, after
+ * the build.
  */
 import { createHash } from 'node:crypto';
 import { readFile } from 'node:fs/promises';
+import { parseArgs } from 'node:util';
+import { getApiUrl, requireEnv, runMain } from './env.ts';
 import { VITEFLOW_BUNDLE_MARKER } from './marker.ts';
-import { uploadAsset } from './webflow-api.ts';
+import {
+	applyScript,
+	type CustomDomain,
+	listCustomDomains,
+	publishSite,
+	uploadAsset,
+	type WebflowSite,
+} from './webflow-api.ts';
 
 const ASSET_PREFIX = 'viteflow-bundle-';
 const BUNDLE_PATH = 'dist/main.js';
-
-/**
- * Reads a required setting from the environment.
- *
- * @param name - The variable's name.
- * @returns Its trimmed value.
- * @throws Error when it is unset or blank.
- */
-function requireEnv(name: string): string {
-	const value = process.env[name]?.trim();
-	if (!value) {
-		throw new Error(`[viteflow] Missing ${name}. Add it to .env.local.`);
-	}
-	return value;
-}
 
 /**
  * Reads the built bundle.
@@ -43,28 +39,11 @@ async function readBundle(): Promise<Uint8Array<ArrayBuffer>> {
 }
 
 /**
- * Uploads the bundle and prints its tag.
+ * Prints the script tag and where to paste it.
  *
- * @remarks Older bundles are left in place on purpose: the live site loads the
- * previous one until the new tag is pasted and published.
+ * @param url - Public URL of the bundle.
  */
-async function deploy(): Promise<void> {
-	const siteId = requireEnv('WEBFLOW_SITE_ID');
-	const token = requireEnv('WEBFLOW_API_TOKEN');
-	const bytes = await readBundle();
-
-	console.log(
-		`[viteflow] uploading ${BUNDLE_PATH} (${(bytes.byteLength / 1024).toFixed(1)} KB)…`,
-	);
-	const url = await uploadAsset({
-		token,
-		siteId,
-		fileName: `${ASSET_PREFIX}${Date.now()}.js.txt`,
-		md5: createHash('md5').update(bytes).digest('hex'),
-		bytes,
-		apiUrl: process.env.WEBFLOW_API_URL?.trim() || undefined,
-	});
-
+function printTag(url: string): void {
 	console.log(`
 Paste this over the old viteflow tag in Webflow → Site Settings → Custom Code →
 Footer Code, then save and publish:
@@ -76,9 +55,94 @@ After that you can delete it in the Assets panel, or keep it to roll back.
 `);
 }
 
-try {
-	await deploy();
-} catch (err) {
-	console.error(err instanceof Error ? err.message : err);
-	process.exitCode = 1;
+/**
+ * Puts the uploaded bundle on the site and publishes it. When Webflow refuses
+ * the script, prints its tag instead, so that the upload is not wasted.
+ *
+ * @remarks The first deploy reaches only staging: a tag pasted earlier would
+ * run the code twice, and Webflow's API can't see or remove it.
+ * @param site - The site, with an OAuth token.
+ * @param url - Public URL of the bundle.
+ * @param bytes - The bundle.
+ * @param customDomains - Custom domains to publish besides staging.
+ * @throws Error when a request fails, or when custom domains were left out.
+ */
+async function placeAndPublish(
+	site: WebflowSite,
+	url: string,
+	bytes: Uint8Array,
+	customDomains: readonly CustomDomain[],
+): Promise<void> {
+	const sha384 = createHash('sha384').update(bytes).digest('base64');
+	let isFirst: boolean;
+	try {
+		({ isFirst } = await applyScript(site, url, `sha384-${sha384}`));
+	} catch (err) {
+		printTag(url);
+		throw err;
+	}
+
+	const domains = isFirst ? [] : customDomains;
+	await publishSite(site, domains);
+	const names = domains.map((domain) => domain.url ?? domain.id);
+	console.log(
+		`[viteflow] publishing to ${['webflow.io staging', ...names].join(', ')}.`,
+	);
+	if (!isFirst) return;
+
+	console.log(
+		'[viteflow] This was the first deploy through your app. If you pasted a viteflow tag into Footer Code before, delete it, or the code runs twice.',
+	);
+	if (customDomains.length > 0) {
+		throw new Error(
+			'[viteflow] The first deploy was not published to your custom domains. Check staging, then run the same command again.',
+		);
+	}
 }
+
+/**
+ * Deploys the bundle.
+ *
+ * @remarks Older bundles are left in place on purpose: the live site loads the
+ * previous one until the site is published with the new one.
+ * @throws Error when a setting is missing or a request fails.
+ */
+async function deploy(): Promise<void> {
+	const { production } = parseArgs({
+		options: { production: { type: 'boolean', default: false } },
+	}).values;
+	const siteId = requireEnv('WEBFLOW_SITE_ID');
+	const oauthToken = process.env.WEBFLOW_OAUTH_TOKEN?.trim();
+	if (production && !oauthToken) {
+		throw new Error(
+			'[viteflow] --production needs an OAuth token. Run `bun run login` first.',
+		);
+	}
+	const site: WebflowSite = {
+		siteId,
+		token: oauthToken || requireEnv('WEBFLOW_API_TOKEN'),
+		apiUrl: getApiUrl(),
+	};
+	const bytes = await readBundle();
+
+	const customDomains = production ? await listCustomDomains(site) : [];
+	if (production && customDomains.length === 0) {
+		throw new Error(
+			'[viteflow] This site has no custom domain to publish to. Deploy without --production.',
+		);
+	}
+
+	console.log(
+		`[viteflow] uploading ${BUNDLE_PATH} (${(bytes.byteLength / 1024).toFixed(1)} KB)…`,
+	);
+	const url = await uploadAsset(site, {
+		name: `${ASSET_PREFIX}${Date.now()}.js.txt`,
+		md5: createHash('md5').update(bytes).digest('hex'),
+		bytes,
+	});
+	if (!oauthToken) return printTag(url);
+
+	await placeAndPublish(site, url, bytes, customDomains);
+}
+
+await runMain(deploy);

@@ -86,7 +86,7 @@ Three ways to ship the bundle to your Webflow site:
 
 - **Paste inline** — copy `dist/main.js` into Project Settings → Custom Code → Footer Code, inside `<script data-viteflow-bundle>`. Simplest, but limited to 50,000 characters.
 - **Host on a CDN** — upload `dist/main.js` anywhere (GitHub Pages, Cloudflare, Vercel, jsDelivr…) and reference it from Footer Code with `<script src="…" data-viteflow-bundle defer></script>`.
-- **`bun run deploy`** — builds, uploads the bundle to Webflow as a site asset, and prints a `<script>` tag for you to paste into Footer Code. Requires `WEBFLOW_API_TOKEN` and `WEBFLOW_SITE_ID` in `.env.local` (token needs `assets:write`).
+- **`bun run deploy`** — builds and uploads the bundle to Webflow as a site asset. With a site token it prints a `<script>` tag for you to paste into Footer Code. With your own Webflow app (`bun run login`) it places the script and publishes to staging, or to your domains with `--production`.
 
 Keep the `data-viteflow-bundle` attribute on the tag: `bun dev` strips tags that have it, and without it the live and local bundles both run.
 
@@ -124,4 +124,4 @@ Webflow's docs index is <https://developers.webflow.com/llms.txt>, and any docs 
 
 ## License
 
-MIT
+[MIT](./LICENSE)
