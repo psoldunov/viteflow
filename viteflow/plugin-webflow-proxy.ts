@@ -57,19 +57,41 @@ function toLocalLocation(location: string, from: URL): string {
 }
 
 /**
+ * Rejects a site that answers with the same page on another origin, such as
+ * `http` to `https` or a bare domain to `www`.
+ *
+ * @remarks Passing that redirect on would move the browser off localhost, where
+ * no local code runs and nothing says why.
+ * @param upstream - The staging site's response.
+ * @param target - The URL it answered for.
+ * @throws Error naming the origin to configure instead.
+ */
+function assertSameSite(upstream: Response, target: URL): void {
+	const location = upstream.headers.get('location');
+	const to = location ? URL.parse(location, target) : null;
+	if (!to || to.origin === target.origin) return;
+	if (to.pathname === target.pathname && to.search === target.search) {
+		throw new Error(
+			`it redirects to ${to.href}. If that is your site, set webflowStagingUrl to ${to.origin}`,
+		);
+	}
+}
+
+/**
  * Fetches a request from the staging site without following redirects.
  *
  * @param req - The browser's request; its body is sent only for a POST.
  * @param target - The URL to fetch.
  * @param cookies - Cookies the staging site set, by name.
  * @returns The staging site's response.
+ * @throws Error when the site can't be reached or lives on another origin.
  */
 async function fetchUpstream(
 	req: IncomingMessage,
 	target: URL,
 	cookies: ReadonlyMap<string, string>,
 ): Promise<Response> {
-	return fetch(target, {
+	const upstream = await fetch(target, {
 		method: req.method,
 		redirect: 'manual',
 		headers: {
@@ -86,6 +108,8 @@ async function fetchUpstream(
 		},
 		body: req.method === 'POST' ? await buffer(req) : undefined,
 	});
+	assertSameSite(upstream, target);
+	return upstream;
 }
 
 /**
@@ -106,6 +130,8 @@ function readSetCookies(upstream: Response): [string, string][] {
  * Sends a staging response to the browser. HTML goes through Vite, which adds
  * the dev scripts; everything else is passed on unchanged.
  *
+ * @remarks A redirect is sent uncacheable: browsers keep a 301 for good, and
+ * every project on this port shares the localhost origin.
  * @param server - The dev server.
  * @param reqUrl - The request's path and query.
  * @param target - The URL the response came from.
@@ -121,7 +147,12 @@ async function sendUpstream(
 ): Promise<void> {
 	res.statusCode = upstream.status;
 	const location = upstream.headers.get('location');
-	if (location) res.setHeader('Location', toLocalLocation(location, target));
+	if (location) {
+		res.setHeader('Location', toLocalLocation(location, target));
+		res.setHeader('Cache-Control', 'no-store');
+		res.end();
+		return;
+	}
 
 	if (upstream.headers.get('content-type')?.includes('text/html')) {
 		const html = await upstream.text();

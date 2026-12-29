@@ -6,14 +6,16 @@ This guide takes you from zero to a running dev server with live reload against 
 
 | Tool | Version | Notes |
 |------|---------|-------|
-| [Bun](https://bun.sh) | ≥ 1.0 | Used as runtime, package manager, and CLI |
+| [Bun](https://bun.sh) | 1.5 (tested) | Package manager, deploy script and tests |
+| [Node.js](https://nodejs.org) | ≥ 22.12 | Runs Vite, for `bun dev` and `bun run build` |
 | Webflow site | Any plan | The free staging URL (`*.webflow.io`) is enough |
 | Browser | Chrome or Firefox | Both grant `localhost` a mixed-content exception. Safari blocks it |
 
-Check your Bun install:
+Check your installs:
 
 ```sh
 bun --version
+node --version
 ```
 
 ## 1. Scaffold a project

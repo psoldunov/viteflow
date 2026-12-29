@@ -14,7 +14,7 @@ const handler: RouteHandler = (ctx) => {
 export default handler;
 ```
 
-The exported value must be a function. If a file under `/src` does not export a default function, viteflow skips it with a console warning.
+The exported value must be a function. If a file under `/src` does not export a default function, viteflow skips it and logs a console error.
 
 ## The context object
 
@@ -155,7 +155,7 @@ Pattern 3 is the most general. It also self-documents what each handler owns.
 If your handler throws (sync) or rejects (async), viteflow:
 
 1. Catches the error so other handlers and the page itself are unaffected.
-2. Logs `[viteflow] handler error in <filePath> (<pattern>)` to the console.
+2. Logs `[viteflow] handler error in <filePath>` to the console.
 
 You do **not** need to wrap your handler in try/catch unless you want custom error reporting:
 
@@ -188,7 +188,7 @@ src/
   _utils.ts            ← single-file convention also works
 ```
 
-Any file or folder starting with `_` is skipped silently, with no "no default export" warning. `src/_global.ts` is the one exception.
+Any file or folder starting with `_` is skipped silently, with no "no default export" error. `src/_global.ts` is the one exception.
 
 Import them normally:
 
@@ -209,7 +209,7 @@ export default handler;
 If you forget the `_` prefix and the file does not have a default-export function, the router logs:
 
 ```
-[viteflow] /src/lib/fetcher.ts has no default export — skipped
+[viteflow] /src/lib/fetcher.ts skipped: no default export
 ```
 
 That is harmless but noisy. Prefer the `_` convention.

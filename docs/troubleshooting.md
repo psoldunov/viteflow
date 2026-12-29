@@ -34,7 +34,7 @@ Both produce `/blog`. The first file in alphabetical path order is kept and the 
 
 ## 502 page from the dev server
 
-The dev server can't reach `webflowStagingUrl`. The page shows the reason.
+The dev server can't reach `webflowStagingUrl`, or that site redirects to another origin. The page shows the reason, and in the second case the origin to use instead.
 
 1. Open the URL in a browser yourself. Does the site load?
 2. Check the URL for typos in `viteflow.config.ts`.
@@ -64,10 +64,6 @@ export default defineConfig({
 		basicSsl(),
 		// ... other plugins
 	],
-	server: {
-		https: true,
-		// ...
-	},
 });
 ```
 

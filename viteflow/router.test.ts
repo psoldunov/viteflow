@@ -84,6 +84,17 @@ test('prefers a literal over a dynamic segment, left to right', async () => {
 	);
 });
 
+test('prefers a literal when a shorter route sorts between the two', async () => {
+	const pages = ['/src/[page].ts', '/src/index.ts', '/src/pricing.ts'];
+	assert.equal((await run(pages, '/pricing'))?.file, '/src/pricing.ts');
+	const blog = [
+		'/src/blog/[slug].ts',
+		'/src/blog/index.ts',
+		'/src/blog/latest.ts',
+	];
+	assert.equal((await run(blog, '/blog/latest'))?.file, '/src/blog/latest.ts');
+});
+
 test('keeps the first of two files for the same route and still runs the rest', async (t) => {
 	const error = t.mock.method(console, 'error', () => {});
 	const files = ['/src/blog.ts', '/src/blog/index.ts', '/src/about.ts'];

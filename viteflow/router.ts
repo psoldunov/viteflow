@@ -49,23 +49,16 @@ function toRegex(segments: readonly string[]): RegExp {
 }
 
 /**
- * Orders routes left to right: at the first segment that differs, a literal
- * comes before a dynamic one.
+ * Describes which segments of a route are dynamic. Sorting routes by it puts a
+ * literal before a dynamic segment, left to right.
  *
- * @param a - First route.
- * @param b - Second route.
- * @returns A sort comparator result.
+ * @param route - The route.
+ * @returns One character per segment: `0` for a literal, `1` for a dynamic one.
  */
-function compareRoutes(a: Route, b: Route): number {
-	const length = Math.min(a.segments.length, b.segments.length);
-	for (let i = 0; i < length; i++) {
-		const aSegment = a.segments[i] ?? '';
-		const bSegment = b.segments[i] ?? '';
-		const aDynamic = aSegment.startsWith(':');
-		const bDynamic = bSegment.startsWith(':');
-		if (aDynamic !== bDynamic) return aDynamic ? 1 : -1;
-	}
-	return 0;
+function toShape(route: Route): string {
+	return route.segments
+		.map((segment) => (segment.startsWith(':') ? '1' : '0'))
+		.join('');
 }
 
 /**
@@ -102,7 +95,9 @@ function buildRoutes(modules: Record<string, RouteModule>): Route[] {
 			handler: module.default,
 		});
 	}
-	return [...byRegex.values()].sort(compareRoutes);
+	return [...byRegex.values()].sort((a, b) =>
+		toShape(a).localeCompare(toShape(b)),
+	);
 }
 
 /**

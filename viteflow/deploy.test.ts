@@ -64,11 +64,6 @@ async function runDeploy({
 			res.writeHead(uploadStatus);
 			return res.end();
 		}
-		if (key === 'GET /v2/sites/site1/assets') {
-			return json(200, {
-				assets: [{ id: 'live', originalFileName: 'viteflow-bundle-1.js.txt' }],
-			});
-		}
 		return json(200, {});
 	});
 	await new Promise<void>((done) => server.listen(0, '127.0.0.1', done));
@@ -79,7 +74,6 @@ async function runDeploy({
 	const cwd = await mkdtemp(join(parent, 'deploy-'));
 	await mkdir(join(cwd, 'dist'));
 	await writeFile(join(cwd, 'dist/main.js'), BUNDLE);
-	await writeFile(join(cwd, 'viteflow.config.ts'), 'export default {};\n');
 
 	const child = spawn(process.execPath, [SCRIPT], {
 		cwd,

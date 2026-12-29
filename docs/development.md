@@ -56,7 +56,7 @@ Anything Vite cannot serve from your local source tree:
 - Assets that Webflow references with root-relative paths (`/css/site.css`, `/images/...`)
 - `/sitemap.xml`, PDFs and images opened directly, which come through untouched
 
-Redirects are passed to the browser, and a redirect to the staging origin becomes a localhost path, so `/old` to `/new` behaves as in production. When the staging site can't be reached, you get a 502 page with the reason.
+Redirects are passed to the browser, and a redirect to the staging origin becomes a localhost path, so `/old` to `/new` behaves as in production. When the staging site can't be reached, you get a 502 page with the reason. A redirect to the same path on another origin (`http` to `https`, or a bare domain to `www`) gives a 502 too, naming the origin to set as `webflowStagingUrl`.
 
 Only GET and HEAD requests are proxied, plus the password form described below. Any other POST gets a 404.
 
@@ -104,7 +104,7 @@ The dev server writes to **two places**:
 
 - `[viteflow:global]` and `[viteflow:<route>]` logs from your handlers
 - `[viteflow] no route matched for /xyz` warnings
-- `[viteflow] handler error in /src/foo.ts (/foo)` errors
+- `[viteflow] handler error in /src/foo.ts` errors
 - `[vite] page reload ...` notifications from Vite
 
 Open DevTools → Console to see them.
@@ -140,7 +140,7 @@ If you want different behavior for unknown slugs, check `document.title` or a kn
 If pages don't load:
 
 1. **Check `webflowStagingUrl`.** Open it in your browser directly — does the site load?
-2. **Check the terminal log.** Look for `[viteflow] proxy fetch failed for /xyz: ...`. Common causes:
+2. **Check the terminal log.** Look for `[viteflow] could not reach https://...`. Common causes:
    - Wrong staging URL (typo, wrong subdomain)
    - Network blocked (corporate firewall, VPN issue)
    - Webflow rate-limiting (rare)

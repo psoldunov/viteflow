@@ -56,10 +56,12 @@ Otherwise run `bun add gsap` and leave the option off, which bundles the npm cop
 import { gsap } from 'gsap';
 import { ScrollTrigger } from 'gsap/ScrollTrigger';
 
-gsap.registerPlugin(ScrollTrigger);
+gsap?.registerPlugin(ScrollTrigger);
 
 export { gsap, ScrollTrigger };
 ```
+
+The `?.` matters with `siteGsap`: this line runs while the bundle loads, so an error here would stop every handler if someone switches GSAP off in Webflow.
 
 ```ts
 // src/index.ts

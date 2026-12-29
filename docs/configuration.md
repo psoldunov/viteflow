@@ -23,7 +23,7 @@ export default defineConfig({
 });
 ```
 
-`defineConfig` is a typed identity function. It exists so your editor gives you autocomplete and inline documentation for every option. You could equally well do:
+`defineConfig` returns the config unchanged. It gives your editor autocomplete and inline documentation, and stops with a clear error when a value is invalid. `vite.config.ts` runs the same check again after applying env overrides, so you could equally well do:
 
 ```ts
 import type { ViteflowConfig } from './viteflow/config.ts';

@@ -21,6 +21,8 @@ Full guides live in [`/docs`](./docs/README.md):
 
 ## Quickstart
 
+You need [Bun](https://bun.sh) and [Node.js](https://nodejs.org) 22.12 or newer. Vite runs on Node.
+
 ```sh
 bun create psoldunov/viteflow my-project
 cd my-project

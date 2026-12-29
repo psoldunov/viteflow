@@ -83,6 +83,9 @@ function createFakeSite(): Server {
 			case '/away':
 				res.writeHead(302, { location: 'https://example.com/x' });
 				return res.end();
+			case '/moved?a=1':
+				res.writeHead(301, { location: 'https://www.example.com/moved?a=1' });
+				return res.end();
 			case '/sitemap.xml':
 				res.writeHead(200, { 'content-type': 'application/xml' });
 				return res.end('<urlset/>');
@@ -144,6 +147,20 @@ test('passes redirects to the browser, on localhost when they stay on the site',
 	assert.equal(absolute.headers.get('location'), '/new');
 	const external = await browse('/away');
 	assert.equal(external.headers.get('location'), 'https://example.com/x');
+});
+
+test('keeps the browser from caching a redirect under localhost', async () => {
+	const res = await browse('/old');
+	assert.equal(res.headers.get('cache-control'), 'no-store');
+});
+
+test('explains a site that redirects to another origin', async () => {
+	const res = await browse('/moved?a=1');
+	assert.equal(res.status, 502);
+	assert.match(
+		await res.text(),
+		/set webflowStagingUrl to https:\/\/www\.example\.com/,
+	);
 });
 
 test('serves other files untouched when a browser opens them directly', async () => {
