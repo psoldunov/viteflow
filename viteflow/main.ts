@@ -1,17 +1,25 @@
-import { dispatch } from './router';
+import { createDispatch } from './router.ts';
+import type { RouteModule } from './types.ts';
 
-dispatch(
-	window.location.pathname + window.location.search + window.location.hash,
+const globalModules = import.meta.glob<RouteModule>('/src/_global.ts', {
+	eager: true,
+});
+
+const modules = import.meta.glob<RouteModule>(
+	[
+		'/src/**/*.ts',
+		'!/src/**/_*',
+		'!/src/**/_*/**',
+		'!/src/**/*.d.ts',
+		'!/src/**/*.test.ts',
+	],
+	{ eager: true },
 );
 
-if (import.meta.hot) {
-	import.meta.hot.accept('./router', (newMod) => {
-		if (newMod && typeof newMod.dispatch === 'function') {
-			newMod.dispatch(
-				window.location.pathname +
-					window.location.search +
-					window.location.hash,
-			);
-		}
-	});
-}
+const dispatch = createDispatch({
+	globalHandler: globalModules['/src/_global.ts']?.default,
+	modules,
+	locales: __VITEFLOW_LOCALES__,
+});
+
+void dispatch(window.location.pathname);

@@ -1,182 +1,191 @@
-import type { RouteContext, RouteHandler, RouteModule } from './types';
-
-const GLOBAL_MODULES = new Set(['/src/_global.ts', '/src/_global.tsx']);
-
-const modules = import.meta.glob<RouteModule>(
-	['/src/**/*.ts', '/src/**/*.tsx', '!/src/**/_*/**'],
-	{
-		eager: true,
-	},
-);
+import type { RouteContext, RouteHandler, RouteModule } from './types.ts';
 
 type Route = {
-	pattern: string;
+	filePath: string;
+	segments: string[];
 	regex: RegExp;
 	paramNames: string[];
 	handler: RouteHandler;
-	filePath: string;
-	segments: string[];
 };
 
-function escapeLiteral(seg: string): string {
-	return seg.replace(/[.*+?^${}()|[\]\\]/g, '\\$&');
+type RouterOptions = {
+	/** Handler of `src/_global.ts`, run before the route on every page. */
+	globalHandler?: RouteHandler;
+	/** Route modules by file path, as `import.meta.glob` returns them. */
+	modules: Record<string, RouteModule>;
+	/** Subdirectory slugs of the site's secondary locales. */
+	locales: readonly string[];
+};
+
+/**
+ * Turns a route file path into URL segments.
+ *
+ * @param filePath - Path such as `/src/blog/[slug].ts`.
+ * @returns The segments, with `[name]` kept as `:name` and a final `index` dropped.
+ */
+function toSegments(filePath: string): string[] {
+	return filePath
+		.replace(/^\/src\//, '')
+		.replace(/\.ts$/, '')
+		.replace(/(^|\/)index$/, '')
+		.split('/')
+		.filter(Boolean)
+		.map((segment) => segment.replace(/^\[([^\]]+)\]$/, ':$1'));
 }
 
-function compile(pattern: string): { regex: RegExp; paramNames: string[] } {
-	const paramNames: string[] = [];
-	const segments = pattern.split('/').filter(Boolean);
-	const regexParts = segments.map((seg) => {
-		if (seg.startsWith(':')) {
-			paramNames.push(seg.slice(1));
-			return '([^/]+)';
-		}
-		return escapeLiteral(seg);
-	});
-	const body = regexParts.length === 0 ? '' : `/${regexParts.join('/')}`;
-	const regex = new RegExp(`^${body || '/'}/?$`);
-	return { regex, paramNames };
+/**
+ * Builds the regex that matches a route's pathname.
+ *
+ * @param segments - Segments from `toSegments`.
+ * @returns A regex with one capture group per dynamic segment.
+ */
+function toRegex(segments: readonly string[]): RegExp {
+	const parts = segments.map((segment) =>
+		segment.startsWith(':')
+			? '([^/]+)'
+			: segment.replace(/[.*+?^${}()|[\]\\]/g, '\\$&'),
+	);
+	return new RegExp(`^/${parts.join('/')}$`);
 }
 
-function fileToPattern(filePath: string): string {
-	let pattern = filePath.replace(/^\/src/, '').replace(/\.tsx?$/, '');
-	if (pattern.endsWith('/index')) pattern = pattern.slice(0, -'/index'.length);
-	if (pattern === '' || pattern === '/index') pattern = '/';
-	return pattern.replace(/\[(\w+)\]/g, ':$1');
+/**
+ * Describes which segments of a route are dynamic. Sorting routes by it puts a
+ * literal before a dynamic segment, left to right.
+ *
+ * @param route - The route.
+ * @returns One character per segment: `0` for a literal, `1` for a dynamic one.
+ */
+function toShape(route: Route): string {
+	return route.segments
+		.map((segment) => (segment.startsWith(':') ? '1' : '0'))
+		.join('');
 }
 
-function buildRoutes(): {
-	routes: Route[];
-	globalHandler: RouteHandler | null;
-} {
-	const routes: Route[] = [];
-	let globalHandler: RouteHandler | null = null;
-	let globalFilePath: string | null = null;
-	const seen = new Map<string, string>();
-
-	for (const [filePath, mod] of Object.entries(modules)) {
-		if (GLOBAL_MODULES.has(filePath)) {
-			if (typeof mod.default === 'function') {
-				if (globalHandler && globalFilePath) {
-					throw new Error(
-						`[viteflow] Duplicate global handlers: ${globalFilePath} and ${filePath}`,
-					);
-				}
-				globalHandler = mod.default;
-				globalFilePath = filePath;
-			}
-			continue;
-		}
-
-		// Skip files/folders starting with `_` — treated as private utilities.
-		const pathSegments = filePath.split('/').filter(Boolean);
-		if (pathSegments.some((s) => s.startsWith('_'))) continue;
-
-		if (typeof mod.default !== 'function') {
-			console.warn(`[viteflow] ${filePath} has no default export — skipped`);
-			continue;
-		}
-
-		const pattern = fileToPattern(filePath);
-
-		if (seen.has(pattern)) {
-			throw new Error(
-				`[viteflow] Duplicate route "${pattern}": ${seen.get(pattern)} and ${filePath}`,
+/**
+ * Builds the route table.
+ *
+ * @remarks A file that can't be used is reported and skipped: this runs in the
+ * visitor's browser, where throwing would stop every handler on the site.
+ * @param modules - Route modules by file path.
+ * @returns The routes, most specific first.
+ */
+function buildRoutes(modules: Record<string, RouteModule>): Route[] {
+	const byRegex = new Map<string, Route>();
+	for (const [filePath, module] of Object.entries(modules)) {
+		const segments = toSegments(filePath);
+		const regex = toRegex(segments);
+		const existing = byRegex.get(regex.source);
+		if (existing) {
+			console.error(
+				`[viteflow] ${filePath} skipped: ${existing.filePath} already handles the same URLs`,
 			);
+			continue;
 		}
-		seen.set(pattern, filePath);
-
-		const { regex, paramNames } = compile(pattern);
-		const segments = pattern.split('/').filter(Boolean);
-
-		routes.push({
-			pattern,
-			regex,
-			paramNames,
-			handler: mod.default,
+		if (typeof module.default !== 'function') {
+			console.error(`[viteflow] ${filePath} skipped: no default export`);
+			continue;
+		}
+		byRegex.set(regex.source, {
 			filePath,
 			segments,
+			regex,
+			paramNames: segments
+				.filter((segment) => segment.startsWith(':'))
+				.map((segment) => segment.slice(1)),
+			handler: module.default,
 		});
 	}
-
-	routes.sort((a, b) => {
-		const len = Math.max(a.segments.length, b.segments.length);
-		for (let i = 0; i < len; i++) {
-			const aSeg = a.segments[i];
-			const bSeg = b.segments[i];
-			if (aSeg === bSeg) continue;
-			if (aSeg === undefined) return -1;
-			if (bSeg === undefined) return 1;
-			const aDyn = aSeg.startsWith(':');
-			const bDyn = bSeg.startsWith(':');
-			if (aDyn !== bDyn) return aDyn ? 1 : -1;
-			return aSeg < bSeg ? -1 : 1;
-		}
-		return 0;
-	});
-
-	return { routes, globalHandler };
+	return [...byRegex.values()].sort((a, b) =>
+		toShape(a).localeCompare(toShape(b)),
+	);
 }
 
-const { routes, globalHandler } = buildRoutes();
-
-function normalize(path: string): string {
-	if (path.length > 1 && path.endsWith('/')) return path.slice(0, -1);
-	return path;
+/**
+ * Splits a pathname into its locale and the path the routes match on.
+ *
+ * @param pathname - `location.pathname`.
+ * @param locales - Known locale slugs.
+ * @returns The locale, or `null`, and the path without locale or trailing slash.
+ */
+function splitLocale(
+	pathname: string,
+	locales: readonly string[],
+): { locale: string | null; path: string } {
+	const trimmed = pathname.replace(/\/$/, '') || '/';
+	const first = trimmed.split('/')[1] ?? '';
+	if (!locales.includes(first)) return { locale: null, path: trimmed };
+	return { locale: first, path: trimmed.slice(first.length + 1) || '/' };
 }
 
-function parseLocation(input: string): {
-	path: string;
-	searchParams: URLSearchParams;
-	hash: string;
-	id: string;
-} {
-	const url = new URL(input, 'http://localhost');
-	const path = normalize(url.pathname);
-	const hash = url.hash;
-	const rawId = hash.startsWith('#') ? hash.slice(1) : hash;
-	let id: string;
+/**
+ * Percent-decodes a URL segment.
+ *
+ * @param raw - The segment as it appears in the URL.
+ * @returns The decoded segment, or `raw` when it is malformed.
+ */
+function decode(raw: string): string {
 	try {
-		id = decodeURIComponent(rawId);
+		return decodeURIComponent(raw);
 	} catch {
-		id = rawId;
+		return raw;
 	}
-	return { path, searchParams: url.searchParams, hash, id };
 }
 
-export async function dispatch(rawInput: string): Promise<void> {
-	const { path, searchParams, hash, id } = parseLocation(rawInput);
-	const baseCtx: RouteContext = { params: {}, path, searchParams, hash, id };
-
-	if (globalHandler) {
-		try {
-			await globalHandler(baseCtx);
-		} catch (err) {
-			console.error('[viteflow] global handler error', err);
-		}
+/**
+ * Runs a handler and logs what it throws, so one handler can't stop the next.
+ *
+ * @param label - Name for the log line.
+ * @param handler - The handler to run.
+ * @param ctx - Context passed to it.
+ */
+async function runHandler(
+	label: string,
+	handler: RouteHandler,
+	ctx: RouteContext,
+): Promise<void> {
+	try {
+		await handler(ctx);
+	} catch (err) {
+		console.error(`[viteflow] handler error in ${label}`, err);
 	}
+}
 
-	for (const route of routes) {
-		const match = route.regex.exec(path);
-		if (!match) continue;
-		const params: Record<string, string> = {};
-		route.paramNames.forEach((name, i) => {
-			const raw = match[i + 1] ?? '';
-			try {
-				params[name] = decodeURIComponent(raw);
-			} catch {
-				params[name] = raw;
-			}
-		});
-		try {
-			await route.handler({ params, path, searchParams, hash, id });
-		} catch (err) {
-			console.error(
-				`[viteflow] handler error in ${route.filePath} (${route.pattern})`,
-				err,
+/**
+ * Creates the function that runs the handlers for a page.
+ *
+ * @param options - The global handler, the route modules and the locales.
+ * @returns A function that takes `location.pathname` and resolves once the
+ * global handler and the matching route handler are done.
+ */
+export function createDispatch({
+	globalHandler,
+	modules,
+	locales,
+}: RouterOptions): (pathname: string) => Promise<void> {
+	const routes = buildRoutes(modules);
+
+	return async (pathname) => {
+		const { locale, path } = splitLocale(pathname, locales);
+		if (globalHandler) {
+			await runHandler('_global.ts', globalHandler, {
+				params: {},
+				path,
+				locale,
+			});
+		}
+
+		for (const route of routes) {
+			const match = route.regex.exec(path);
+			if (!match) continue;
+			const params = Object.fromEntries(
+				route.paramNames.map((name, i) => [name, decode(match[i + 1] ?? '')]),
 			);
+			await runHandler(route.filePath, route.handler, { params, path, locale });
+			return;
 		}
-		return;
-	}
 
-	console.warn('[viteflow] no route matched for', path);
+		if (import.meta.env.DEV) {
+			console.warn('[viteflow] no route matched for', path);
+		}
+	};
 }

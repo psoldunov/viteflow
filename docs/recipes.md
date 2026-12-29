@@ -2,31 +2,76 @@
 
 Common patterns for working with Webflow + viteflow.
 
+## Waiting for Webflow's runtime
+
+webflow.js can load in async chunks, so `window.Webflow.require` may not exist yet when a handler runs. `onWebflowReady` runs a callback once the runtime is ready:
+
+```ts
+import { onWebflowReady } from '../viteflow/webflow.ts';
+
+onWebflowReady(() => {
+	// Webflow.require is available here
+});
+```
+
+`window.Webflow` and `window.wf` (Analyze and Optimize) are typed globally. `window.wf` is undefined on sites without them, so call `window.wf?.ready(...)`.
+
+### Firing a Designer-built interaction
+
+For a GSAP interaction that uses the "Custom event" trigger:
+
+```ts
+// src/index.ts
+import type { RouteHandler } from '../viteflow/types.ts';
+import { onWebflowReady } from '../viteflow/webflow.ts';
+
+const handler: RouteHandler = () => {
+	const button = document.querySelector('button');
+	if (!button) return;
+
+	onWebflowReady(async (webflow) => {
+		const ix3 = webflow.require('ix3');
+		await ix3?.ready();
+		button.addEventListener('click', () => ix3?.emit('my-event'));
+	});
+};
+
+export default handler;
+```
+
+`emit` does nothing, silently, before `ready()` has resolved.
+
 ## GSAP scroll animations
 
+If GSAP is switched on in your Webflow site settings, set [`siteGsap: true`](./configuration.md#sitegsap-optional-boolean-default-false) and install the package for its types only:
+
 ```sh
-bun add gsap
+bun add -d gsap
 ```
+
+Otherwise run `bun add gsap` and leave the option off, which bundles the npm copy.
 
 ```ts
 // src/_lib/gsap.ts
 import { gsap } from 'gsap';
 import { ScrollTrigger } from 'gsap/ScrollTrigger';
 
-gsap.registerPlugin(ScrollTrigger);
+gsap?.registerPlugin(ScrollTrigger);
 
 export { gsap, ScrollTrigger };
 ```
 
+The `?.` matters with `siteGsap`: this line runs while the bundle loads, so an error here would stop every handler if someone switches GSAP off in Webflow.
+
 ```ts
 // src/index.ts
-import type { RouteHandler } from '../viteflow/types';
+import type { RouteHandler } from '../viteflow/types.ts';
 import { gsap, ScrollTrigger } from './_lib/gsap';
 
 let triggers: ScrollTrigger[] = [];
 
 const handler: RouteHandler = () => {
-	// Cleanup previous run (HMR safety)
+	// Cleanup previous run
 	triggers.forEach((t) => t.kill());
 	triggers = [];
 
@@ -76,7 +121,7 @@ Take over a Webflow form so it submits via your API:
 
 ```ts
 // src/contact.ts
-import type { RouteHandler } from '../viteflow/types';
+import type { RouteHandler } from '../viteflow/types.ts';
 
 const handler: RouteHandler = () => {
 	const form = document.querySelector<HTMLFormElement>('form#contact-form');
@@ -93,11 +138,13 @@ const handler: RouteHandler = () => {
 			body: JSON.stringify(data),
 		});
 
+		const wrapper = form.closest('.w-form');
+
 		if (res.ok) {
-			form.querySelector<HTMLElement>('.w-form-done')?.style.setProperty('display', 'block');
+			wrapper?.querySelector<HTMLElement>('.w-form-done')?.style.setProperty('display', 'block');
 			form.style.display = 'none';
 		} else {
-			form.querySelector<HTMLElement>('.w-form-fail')?.style.setProperty('display', 'block');
+			wrapper?.querySelector<HTMLElement>('.w-form-fail')?.style.setProperty('display', 'block');
 		}
 	});
 };
@@ -105,7 +152,7 @@ const handler: RouteHandler = () => {
 export default handler;
 ```
 
-Webflow's form classes (`.w-form-done`, `.w-form-fail`) work for showing the success / fail state without changing your Webflow design.
+`.w-form-done` and `.w-form-fail` are siblings of the `<form>` inside `.w-form`. Showing them gives you Webflow's success and fail states without changing your design.
 
 ## IntersectionObserver for lazy loading
 
@@ -132,7 +179,7 @@ export function lazyLoadImages(selector = 'img[data-src]'): () => void {
 
 ```ts
 // src/_global.ts
-import type { RouteHandler } from '../viteflow/types';
+import type { RouteHandler } from '../viteflow/types.ts';
 import { lazyLoadImages } from './_lib/lazy-load';
 
 let cleanup: (() => void) | null = null;
@@ -163,7 +210,7 @@ const handler: RouteHandler = () => {
 
 In the Webflow Designer, bind CMS fields to attributes via the **+ Add Custom Attribute** option on any element.
 
-## Page-scoped behavior using `body[data-wf-page]`
+## Page-scoped behavior using `data-wf-page`
 
 Webflow sets a `data-wf-page` attribute on `<html>` with a stable page ID. You can use this for routing logic without filenames if needed:
 
@@ -227,7 +274,7 @@ export function bindModal(selector: string): () => void {
 
 ```ts
 // src/index.ts
-import type { RouteHandler } from '../viteflow/types';
+import type { RouteHandler } from '../viteflow/types.ts';
 import { bindModal } from './_components/modal';
 
 let cleanup: (() => void) | null = null;
@@ -303,7 +350,7 @@ mq.addEventListener('change', (e) => {
 });
 ```
 
-Remember to clean up on HMR — store a cleanup function.
+If the handler can run more than once, store a cleanup function.
 
 ## Wait for fonts before measuring
 

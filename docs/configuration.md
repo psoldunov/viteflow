@@ -14,7 +14,7 @@ your-project/
 ## The `defineConfig` helper
 
 ```ts
-import { defineConfig } from './viteflow/config';
+import { defineConfig } from './viteflow/config.ts';
 
 export default defineConfig({
 	webflowStagingUrl: 'https://your-site.webflow.io',
@@ -23,10 +23,10 @@ export default defineConfig({
 });
 ```
 
-`defineConfig` is a typed identity function. It exists so your editor gives you autocomplete and inline documentation for every option. You could equally well do:
+`defineConfig` returns the config unchanged. It gives your editor autocomplete and inline documentation, and stops with a clear error when a value is invalid. `vite.config.ts` runs the same check again after applying env overrides, so you could equally well do:
 
 ```ts
-import type { ViteflowConfig } from './viteflow/config';
+import type { ViteflowConfig } from './viteflow/config.ts';
 
 const config: ViteflowConfig = { webflowStagingUrl: '...' };
 export default config;
@@ -50,7 +50,9 @@ Acceptable formats:
 - `https://your-site.webflow.io/` (trailing slash is fine)
 - `https://staging.example.com` (custom Webflow-hosted staging domain)
 
-The protocol must be `https://` or `http://`. The path component is ignored — the dev server uses just the origin.
+The protocol must be `https://` or `http://`. Only the origin is used; any path is ignored.
+
+To work against a [page branch](https://help.webflow.com/hc/en-us/articles/33961355506195-Page-branching), set `WEBFLOW_STAGING_URL` to the branch's staging URL. This should work, since the proxy treats it like any other origin.
 
 ### `port` (optional, `number`, default `5173`)
 
@@ -62,19 +64,27 @@ port: 3000;
 
 If the port is taken, Vite auto-increments. So if `5173` is busy, you get `5174` and a log line about it.
 
-### `deploy` (optional, `object`)
+### `locales` (optional, `string[]`)
 
-Settings for `bun run deploy`. **Most users should leave this empty and configure deploy via `.env.local` instead** (see [Production → Strategy C](./production.md#strategy-c-upload-to-webflow--paste-a-generated-tag-bun-run-deploy)). The config block exists for shipping a viteflow template with committed defaults; env values always win over it.
+The subdirectory slugs of your site's secondary locales. See [Routing → Locales](./routing.md#locales).
 
 ```ts
-deploy: {
-	siteId: '6123abc...',
-}
+locales: ['es', 'fr'];
 ```
 
-#### `deploy.siteId` (optional, `string`)
+### `siteGsap` (optional, `boolean`, default `false`)
 
-Webflow Site ID. **Prefer `WEBFLOW_SITE_ID` in `.env.local`** — that's read first. Setting `deploy.siteId` here only makes sense as a committed default for a template repo.
+When `true`, `import { gsap } from 'gsap'` and `import { ScrollTrigger } from 'gsap/ScrollTrigger'` use the copy that Webflow loads when GSAP is switched on in the site settings, in dev and in the build. The bundle then has no second copy. Two copies on one page would have separate ScrollTrigger registries.
+
+```ts
+siteGsap: true;
+```
+
+- Install the package for its types only: `bun add -d gsap`.
+- If GSAP or a plugin is not enabled on the site, the console names the missing global.
+- `gsap/all` is not supported with this option. Import each plugin from its own path.
+
+When `false`, the npm copy is bundled.
 
 ### `openOnDev` (optional, `boolean`, default `true`)
 
@@ -152,28 +162,37 @@ WEBFLOW_STAGING_URL=https://my-other-staging.webflow.io
 PORT=4000
 
 # Deploy (`bun run deploy`):
-WEBFLOW_API_TOKEN=...
 WEBFLOW_SITE_ID=6123abc...
+# Either a site token, to paste the script tag yourself:
+WEBFLOW_API_TOKEN=...
+# or your own Webflow app; `bun run login` then adds WEBFLOW_OAUTH_TOKEN:
+WEBFLOW_CLIENT_ID=...
+WEBFLOW_CLIENT_SECRET=...
+# EU-hosted sites only (default: https://api.webflow.com/v2)
+WEBFLOW_API_URL=https://api.eu.webflow.com/v2
 ```
 
-Precedence is always **env > config file**. Pairings:
+Precedence is always **env > config file**. `WEBFLOW_STAGING_URL` and `PORT` are validated like the config file: a URL without `https://` (or `http://`) or a bad port stops startup with an error. Pairings:
 
 | Setting | Env var | `viteflow.config.ts` field |
 |---|---|---|
 | Webflow staging URL | `WEBFLOW_STAGING_URL` | `webflowStagingUrl` |
 | Dev server port | `PORT` | `port` |
-| Webflow Site ID (for deploy) | `WEBFLOW_SITE_ID` | `deploy.siteId` |
-| Webflow API token | `WEBFLOW_API_TOKEN` | *(env-only — never lives in the config file)* |
+| Webflow Site ID (for deploy) | `WEBFLOW_SITE_ID` | *(env-only)* |
+| Webflow site token | `WEBFLOW_API_TOKEN` | *(env-only)* |
+| Webflow app credentials (for `bun run login`) | `WEBFLOW_CLIENT_ID`, `WEBFLOW_CLIENT_SECRET` | *(env-only)* |
+| Webflow OAuth token (wins over the site token) | `WEBFLOW_OAUTH_TOKEN` | *(env-only)* |
+| Webflow API base URL (for deploy) | `WEBFLOW_API_URL` | *(env-only)* |
 
-`openOnDev` is config-only.
+`openOnDev`, `locales` and `siteGsap` are config-only.
 
-`WEBFLOW_API_TOKEN` is read **only** by `viteflow/deploy.ts` — never by Vite or by your `/src` code — so it can't end up in `dist/main.js`.
+Only the deploy and login scripts use the tokens and app credentials. Your `/src` code can't read them, so they can't end up in `dist/main.js`.
 
 Supported env files (Vite convention, picked up automatically):
 
 | File | Loaded for | Tracked in git? |
 |------|-----------|-----------------|
-| `.env` | All modes | Yes (typically) |
+| `.env` | All modes | **No** (gitignored) |
 | `.env.local` | All modes | **No** (gitignored) |
 | `.env.development` | `bun dev` | Yes |
 | `.env.development.local` | `bun dev` | **No** |

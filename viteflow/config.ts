@@ -1,16 +1,8 @@
-export type ViteflowDeployConfig = {
-	/**
-	 * Webflow Site ID (24-char hex). Find it in Site Settings → General → Site ID.
-	 * Prefer the WEBFLOW_SITE_ID env var; this is a committed-defaults fallback.
-	 */
-	siteId?: string;
-};
-
 export type ViteflowConfig = {
 	/**
-	 * Full URL of your Webflow staging site (e.g. "https://my-site.webflow.io").
-	 * The dev server proxies this URL and injects the localhost script tag,
-	 * so you don't need to edit Webflow Custom Code during development.
+	 * URL of your Webflow staging site (e.g. "https://my-site.webflow.io").
+	 * The dev server proxies this site and injects your local code, so you don't
+	 * need to edit Webflow Custom Code during development. Any path is ignored.
 	 */
 	webflowStagingUrl: string;
 
@@ -25,78 +17,61 @@ export type ViteflowConfig = {
 	openOnDev?: boolean;
 
 	/**
-	 * Settings for `bun run deploy` — auto-publishes the built bundle to Webflow.
-	 * Requires WEBFLOW_API_TOKEN in .env.local. The token is only read by the
-	 * deploy script and never reaches the client bundle.
+	 * Subdirectory slugs of your secondary locales, e.g. ["es", "fr"]. With them
+	 * set, src/about.ts also runs on /es/about and handlers receive `locale`.
 	 */
-	deploy?: ViteflowDeployConfig;
+	locales?: string[];
+
+	/**
+	 * Resolve `import … from 'gsap'` and `'gsap/PluginName'` to the GSAP that
+	 * Webflow loads on the page instead of bundling a second copy. Requires GSAP,
+	 * and each plugin you import, to be enabled in the site's settings. Default
+	 * false.
+	 */
+	siteGsap?: boolean;
 };
 
-function validate(config: ViteflowConfig): ViteflowConfig {
+/**
+ * Checks a viteflow config. Used for viteflow.config.ts, and again by
+ * vite.config.ts once environment overrides are applied.
+ *
+ * @param config - The config to check.
+ * @returns The same config.
+ * @throws Error naming the first invalid option.
+ */
+export function defineConfig(config: ViteflowConfig): ViteflowConfig {
+	const { webflowStagingUrl, port, openOnDev, locales, siteGsap } = config;
+
+	const protocol = URL.parse(webflowStagingUrl)?.protocol;
+	if (protocol !== 'https:' && protocol !== 'http:') {
+		throw new Error(
+			`[viteflow] webflowStagingUrl must be a full URL such as "https://example.webflow.io". Got "${webflowStagingUrl}".`,
+		);
+	}
 	if (
-		typeof config.webflowStagingUrl !== 'string' ||
-		config.webflowStagingUrl.length === 0
+		port !== undefined &&
+		(!Number.isInteger(port) || port < 1 || port > 65535)
 	) {
 		throw new Error(
-			'[viteflow] webflowStagingUrl is required and must be a non-empty string.',
+			`[viteflow] port must be an integer between 1 and 65535. Got ${port}.`,
 		);
 	}
-
-	let parsed: URL;
-	try {
-		parsed = new URL(config.webflowStagingUrl);
-	} catch {
-		throw new Error(
-			`[viteflow] webflowStagingUrl is not a valid URL: "${config.webflowStagingUrl}". Expected e.g. "https://example.webflow.io".`,
-		);
-	}
-
-	if (parsed.protocol !== 'http:' && parsed.protocol !== 'https:') {
-		throw new Error(
-			`[viteflow] webflowStagingUrl must use http or https. Got "${parsed.protocol}".`,
-		);
-	}
-
-	if (config.port !== undefined) {
-		if (
-			!Number.isInteger(config.port) ||
-			config.port < 1 ||
-			config.port > 65535
-		) {
-			throw new Error(
-				`[viteflow] port must be an integer between 1 and 65535. Got ${config.port}.`,
-			);
-		}
-	}
-
-	if (config.openOnDev !== undefined && typeof config.openOnDev !== 'boolean') {
+	if (openOnDev !== undefined && typeof openOnDev !== 'boolean') {
 		throw new Error('[viteflow] openOnDev must be a boolean.');
 	}
-
-	if (config.deploy !== undefined) {
-		if (typeof config.deploy !== 'object' || config.deploy === null) {
-			throw new Error('[viteflow] deploy must be an object.');
-		}
-		if (config.deploy.siteId !== undefined) {
-			if (
-				typeof config.deploy.siteId !== 'string' ||
-				config.deploy.siteId.length === 0
-			) {
-				throw new Error('[viteflow] deploy.siteId must be a non-empty string.');
-			}
-		}
+	if (siteGsap !== undefined && typeof siteGsap !== 'boolean') {
+		throw new Error('[viteflow] siteGsap must be a boolean.');
 	}
-
-	const normalizedUrl = config.webflowStagingUrl.endsWith('/')
-		? config.webflowStagingUrl
-		: `${config.webflowStagingUrl}/`;
-
-	return {
-		...config,
-		webflowStagingUrl: normalizedUrl,
-	};
-}
-
-export function defineConfig(config: ViteflowConfig): ViteflowConfig {
-	return validate(config);
+	if (
+		locales !== undefined &&
+		!(
+			Array.isArray(locales) &&
+			locales.every((locale) => /^[^/\s]+$/.test(locale))
+		)
+	) {
+		throw new Error(
+			'[viteflow] locales must be an array of subdirectory slugs without slashes, such as ["es", "fr"].',
+		);
+	}
+	return config;
 }

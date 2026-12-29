@@ -6,14 +6,16 @@ This guide takes you from zero to a running dev server with live reload against 
 
 | Tool | Version | Notes |
 |------|---------|-------|
-| [Bun](https://bun.sh) | ≥ 1.0 | Used as runtime, package manager, and CLI |
+| [Bun](https://bun.sh) | 1.5 (tested) | Package manager, deploy script and tests |
+| [Node.js](https://nodejs.org) | ≥ 22.12 | Runs Vite, for `bun dev` and `bun run build` |
 | Webflow site | Any plan | The free staging URL (`*.webflow.io`) is enough |
 | Browser | Chrome or Firefox | Both grant `localhost` a mixed-content exception. Safari blocks it |
 
-Check your Bun install:
+Check your installs:
 
 ```sh
 bun --version
+node --version
 ```
 
 ## 1. Scaffold a project
@@ -38,7 +40,7 @@ You will see `vite`, `typescript`, `@types/node`, `@biomejs/biome`, and `vite-pl
 Open `viteflow.config.ts`:
 
 ```ts
-import { defineConfig } from './viteflow/config';
+import { defineConfig } from './viteflow/config.ts';
 
 export default defineConfig({
 	webflowStagingUrl: 'https://your-site.webflow.io',
@@ -60,7 +62,7 @@ bun dev
 You should see:
 
 ```
-  VITE v6.4.2  ready in 158 ms
+  VITE v8.4.6  ready in 158 ms
 
   ➜  Local:   http://localhost:5173/
 ```
@@ -77,7 +79,7 @@ You do **not** need to add anything to your Webflow project's Custom Code during
 Open `src/_global.ts` and add a line:
 
 ```ts
-import type { RouteHandler } from '../viteflow/types';
+import type { RouteHandler } from '../viteflow/types.ts';
 import './styles.css';
 
 const handler: RouteHandler = ({ path }) => {
@@ -94,10 +96,10 @@ Open the browser DevTools console. You will see logs from `_global.ts` and the m
 
 ## 5. Add a route
 
-Webflow has a `/about` page? Create `src/about.ts` or `src/about.tsx`:
+Webflow has a `/about` page? Create `src/about.ts`:
 
 ```ts
-import type { RouteHandler } from '../viteflow/types';
+import type { RouteHandler } from '../viteflow/types.ts';
 
 const handler: RouteHandler = () => {
 	const headings = document.querySelectorAll('h2');
@@ -113,10 +115,10 @@ Navigate to `http://localhost:5173/about`. The proxy fetches your Webflow `/abou
 
 ## 6. Add a dynamic route
 
-Webflow CMS produces URLs like `/blog/some-post-slug`. Create `src/blog/[slug].ts` or `src/blog/[slug].tsx`:
+Webflow CMS produces URLs like `/blog/some-post-slug`. Create `src/blog/[slug].ts`:
 
 ```ts
-import type { RouteHandler } from '../../viteflow/types';
+import type { RouteHandler } from '../../viteflow/types.ts';
 
 const handler: RouteHandler = ({ params }) => {
 	console.log('current post slug:', params.slug);
@@ -142,7 +144,7 @@ dist/main.js       # minified IIFE, contains everything (TS + CSS)
 dist/main.js.map   # source map
 ```
 
-Take the contents of `dist/main.js`, wrap in a `<script>` tag, and paste into Webflow Project Settings → Custom Code → Footer Code. Or host `main.js` on a CDN and reference it.
+Take the contents of `dist/main.js`, wrap them in a `<script data-viteflow-bundle>` tag, and paste into Webflow Project Settings → Custom Code → Footer Code. Or host `main.js` on a CDN and reference it with the same attribute. `bun dev` strips tags with that attribute; without it, the live and local bundles both run.
 
 See [Production](./production.md) for full deploy details.
 

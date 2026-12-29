@@ -19,7 +19,7 @@ dist/
 Defaults:
 
 - **Format**: IIFE (immediately-invoked function expression). Safe to drop into any HTML, no module loader needed.
-- **Minified**: Yes (esbuild minifier).
+- **Minified**: Yes (Oxc minifier).
 - **Sourcemap**: Yes, separate file.
 - **CSS**: Embedded — `vite-plugin-css-injected-by-js` inlines all your stylesheets and injects them as a `<style>` tag at runtime. No separate `.css` to ship.
 - **Dependencies**: Bundled. Any library you import in `/src` (jQuery, GSAP, Swiper, etc.) becomes part of `main.js`.
@@ -30,9 +30,11 @@ A typical bundle is a few KB if you write vanilla DOM code, or 100–300 KB if y
 
 You have three choices for shipping `dist/main.js` to your Webflow site.
 
+Whichever you pick, keep `data-viteflow-bundle` on the `<script>` tag: `bun dev` strips tags with that attribute, and without it the live and local bundles both run.
+
 ### Strategy A: Paste inline into Webflow Custom Code (simplest)
 
-Best for: small bundles (<10KB), zero infrastructure, easy rollback.
+Best for: small bundles, zero infrastructure, easy rollback.
 
 1. Run `bun run build`.
 2. Open `dist/main.js` in your editor.
@@ -41,7 +43,7 @@ Best for: small bundles (<10KB), zero infrastructure, easy rollback.
 5. Paste, wrapped in a `<script>` tag:
 
 ```html
-<script>
+<script data-viteflow-bundle>
 /* paste contents of dist/main.js here */
 </script>
 ```
@@ -52,7 +54,7 @@ Best for: small bundles (<10KB), zero infrastructure, easy rollback.
 Trade-offs:
 - Fastest to ship, no extra hosting.
 - Updates require a re-paste and re-publish.
-- The bundle counts toward Webflow's 10,000-character limit on Project-level Custom Code. Inline scripts in page-level Custom Code have a smaller per-page limit (~10KB).
+- Webflow limits [custom code](https://help.webflow.com/hc/en-us/articles/33961357265299-Custom-code-in-head-and-body-tags) to 50,000 characters per field (site head, site footer, page head, page body, embeds).
 
 If your bundle exceeds the limit, use Strategy B.
 
@@ -78,94 +80,105 @@ https://cdn.example.com/my-project/main.js
 In Webflow Custom Code → Footer Code, reference it:
 
 ```html
-<script src="https://cdn.example.com/my-project/main.js" defer></script>
+<script src="https://cdn.example.com/my-project/main.js" data-viteflow-bundle defer></script>
 ```
 
 Publish. Done.
 
 To update: rebuild, upload the new `main.js` (overwrite or version it), and the next page load picks it up. Use cache-busting via query string or content-hashed filenames if you cache aggressively.
 
-### Strategy C: Upload to Webflow + paste a generated tag (`bun run deploy`)
+### Strategy C: Upload to Webflow (`bun run deploy`)
 
-Best for: avoiding hand-built tarballs and remote hosts. Webflow handles hosting; you copy-paste the script tag once per release.
+Best for: letting Webflow host the bundle.
 
-`bun run deploy` builds the bundle, uploads it to Webflow as a site asset, deletes any previous viteflow asset (no clutter), and prints a `<script>` tag pointing at the new asset URL. You paste that tag into Webflow's Footer Custom Code and publish. Each deploy gives you a fresh tag — paste over the old one.
+`bun run deploy` builds the bundle and uploads it to Webflow as a site asset. Getting the script onto the site works in one of two ways:
 
-The printed tag carries a `data-viteflow-bundle` attribute. **`bun dev` strips any tag with that attribute from the proxied page**, so the deployed bundle and the localhost dev bundle never run side-by-side. You can keep developing without touching the published Custom Code.
+| | Paste the tag | OAuth app |
+|---|---|---|
+| Setup | A site token | Your own Webflow app, once per Workspace |
+| Each release | Paste the printed tag into Footer Code, publish | Nothing: deploy places the script and publishes |
+| Token | `WEBFLOW_API_TOKEN` | `WEBFLOW_OAUTH_TOKEN`, from `bun run login` |
 
-**Why not fully automatic?** Webflow's Custom Code API is gated to OAuth-issued Data Client App tokens; personal Site/Workspace API tokens return `403 invalid_auth_version` on those endpoints. The Assets API works with personal tokens, so we use it for the upload and let you do the one-time paste.
+With `WEBFLOW_OAUTH_TOKEN` set, deploy uses the app; without it, deploy prints the tag. Webflow accepts only OAuth tokens on its Custom Code API, so a site token can't skip the paste.
 
-**Setup (`.env.local` is the primary source of truth; `viteflow.config.ts` is a fallback for committed defaults):**
+Both ways need the **Site ID** from **Site Settings → General → Site ID** in `.env.local`, which you create by copying `.env.example`:
 
-1. Create an API token in Webflow: **Site Settings → Apps & Integrations → API access → Generate API token**. Grant scopes:
-   - `assets:read`
-   - `assets:write`
+```
+WEBFLOW_SITE_ID=6123abc...
+```
 
-2. Find your **Site ID** at **Site Settings → General → Site ID**, or list every site your token can reach:
+For an EU-hosted site, also set `WEBFLOW_API_URL=https://api.eu.webflow.com/v2`.
 
-   ```sh
-   curl -H "Authorization: Bearer $WEBFLOW_API_TOKEN" https://api.webflow.com/v2/sites
+#### Paste the tag
+
+1. Create a token at **Site Settings → Apps & Integrations → API access → Generate API token**. Grant the `assets:write` scope.
+2. Add it to `.env.local` as `WEBFLOW_API_TOKEN`.
+3. Run `bun run deploy`. It prints the tag:
+
+   ```
+   [viteflow] uploading dist/main.js (3.0 KB)…
+
+   Paste this over the old viteflow tag in Webflow → Site Settings → Custom Code →
+   Footer Code, then save and publish:
+
+   <script src="https://cdn.prod.website-files.com/.../viteflow-bundle-1714583290000.js.txt" data-viteflow-bundle defer></script>
    ```
 
-3. Copy `.env.example` to `.env.local` and fill in:
+4. Paste it into Footer Code, save, and publish.
+
+#### OAuth app
+
+Set up the app once:
+
+1. As a Workspace admin, open **Workspace settings → Apps & Integrations → App Development** and create an app with the **Data Client** capability.
+2. Set the redirect URI to exactly `http://localhost:8976/callback`.
+3. Select the scopes `assets:write`, `sites:read`, `sites:write`, `custom_code:read` and `custom_code:write`.
+4. Copy the client ID and secret into `.env.local`:
 
    ```
-   WEBFLOW_API_TOKEN=...
-   WEBFLOW_SITE_ID=6123abc...
+   WEBFLOW_CLIENT_ID=...
+   WEBFLOW_CLIENT_SECRET=...
    ```
 
-4. *(Optional, only if you're shipping a viteflow template to a team and want committed defaults)* set the same site ID in `viteflow.config.ts`:
+5. Run `bun run login`, open the link it prints, pick the site, and approve. The token is saved to `.env.local`.
+6. Run `bun run deploy` once. The first deploy only reaches staging. If you pasted a viteflow tag into Footer Code before, delete it now, or the code runs twice.
 
-   ```ts
-   export default defineConfig({
-   	webflowStagingUrl: 'https://your-site.webflow.io',
-   	deploy: {
-   		siteId: '6123abc...',
-   	},
-   });
-   ```
-
-   Env values always win, so `.env.local` overrides.
-
-**Run:**
+After that:
 
 ```sh
-bun run deploy
+bun run deploy                # publishes to the webflow.io staging site
+bun run deploy --production   # publishes to staging and all custom domains
 ```
 
-You'll get output like:
+Publishing sends out everything that is staged in the Designer, including other people's unpublished changes. It works the other way round too: once a bundle is on staging, the next publish to your custom domains takes it live, even when someone starts it from the Designer.
 
-```
-[viteflow] uploading bundle as Webflow asset…
-[viteflow] uploaded → https://uploads-ssl.webflow.com/.../viteflow-bundle-1714583290000.js.txt
-[viteflow] deleted 1 old asset(s).
+An app that Webflow hasn't reviewed can only be installed in the Workspace that owns it. For a site in a client's Workspace, register the app there. Webflow allows one publish a minute, so wait before you follow a staging deploy with `--production`. Each deploy also registers a new version of the script, and Webflow caps a site at 800 registered scripts.
 
-────────────────────────────────────────────────────────────────────────
-Paste this into Webflow → Project Settings → Custom Code → Footer Code,
-then click Save Changes and Publish.
+If Webflow refuses the script, deploy prints the tag, so the upload is still usable. Paste it only if the app has never placed the script on this site.
 
-<script src="https://uploads-ssl.webflow.com/.../viteflow-bundle-1714583290000.js.txt" data-viteflow-bundle defer></script>
+To go back to pasting, publish only at the end. The live site keeps its current bundle until then:
 
-The "data-viteflow-bundle" attribute lets "bun dev" strip this tag
-from proxied pages so the deployed bundle and the localhost dev bundle
-never run side-by-side.
-────────────────────────────────────────────────────────────────────────
-```
+1. Take the app's script off the site, with the token from `.env.local`. This removes every script the app has placed there. For an EU-hosted site, use `api.eu.webflow.com`.
 
-Paste that one line over whatever viteflow tag is already in your Footer Custom Code, save, publish.
+   ```sh
+   curl -X DELETE -H "Authorization: Bearer <WEBFLOW_OAUTH_TOKEN>" https://api.webflow.com/v2/sites/<WEBFLOW_SITE_ID>/custom_code
+   ```
 
-**How it works (and the one caveat):**
+2. Remove `WEBFLOW_OAUTH_TOKEN` from `.env.local` and set `WEBFLOW_API_TOKEN`.
+3. Run `bun run deploy`, paste the tag into Footer Code, save, and publish.
 
-- The bundle is uploaded as `viteflow-bundle-<timestamp>.js.txt`. Webflow's Assets API doesn't accept raw `.js`, but it accepts `.txt`. Browsers run `<script src="...txt">` tags fine because classic scripts don't strictly enforce JS MIME — but if Webflow's CDN ever starts sending `X-Content-Type-Options: nosniff` with `text/plain` for assets, this would stop working. Today (2026), it works reliably.
-- The asset filename includes a timestamp so each deploy gets a unique URL — no CDN cache invalidation gymnastics. Old assets are deleted automatically (matched by the `viteflow-bundle-` prefix).
-- During `bun dev`, the proxy plugin strips every `<script ... data-viteflow-bundle ...></script>` tag from the proxied HTML before injecting the localhost dev script. This keeps prod and dev bundles from doubling up.
+#### How the upload works
+
+- The bundle is uploaded as `viteflow-bundle-<timestamp>.js.txt`. Webflow's Assets API doesn't accept raw `.js`, but it accepts `.txt`. Browsers run `<script src="...txt">` tags because classic scripts don't enforce a JavaScript MIME type. If Webflow's CDN ever sends `X-Content-Type-Options: nosniff` with these files, this stops working.
+- Each deploy gets a unique URL, so no CDN cache needs clearing.
+- Older `viteflow-bundle-*` assets are kept, because the live site uses the previous one until you publish. Once the new bundle is live, you can delete old ones in the Assets panel.
 
 #### Cache-busting
 
 If your CDN sets long `Cache-Control: max-age` headers, change the script URL each release:
 
 ```html
-<script src="https://cdn.example.com/my-project/main.js?v=2026-04-27" defer></script>
+<script src="https://cdn.example.com/my-project/main.js?v=2026-04-27" data-viteflow-bundle defer></script>
 ```
 
 Or have your CI rename files: `main.abc123.js`, and update the script tag automatically. (Beyond the scope of this template.)
@@ -179,16 +192,6 @@ The injected dev tag uses `type="module"`, which is implicitly deferred. For pro
 - **No attribute**: script blocks HTML parsing. Don't.
 
 Webflow places its own scripts (`webflow.js`, jQuery if enabled) before `</body>`. Your script after them, with `defer`, gives you access to a fully parsed DOM and Webflow's runtime.
-
-## Preview a production build locally
-
-```sh
-bun run preview
-```
-
-This runs `vite preview` against `dist/`. Vite serves the built file at `http://localhost:4173/` so you can confirm the bundle works in isolation before deploying.
-
-To preview with the Webflow page wrapped, your easiest option is to deploy and check on staging.
 
 ## Source maps in production
 
@@ -221,7 +224,7 @@ jobs:
       - run: bun install --frozen-lockfile
       - run: bun run build
       - run: bun run typecheck
-      - run: bun run lint
+      - run: bunx biome ci .
       - uses: actions/upload-artifact@v4
         with:
           name: main-bundle
@@ -232,10 +235,12 @@ Add a deploy step that uploads `dist/main.js` to your CDN of choice.
 
 ## Rolling back
 
-Both deployment strategies support rollback:
+All three strategies support rollback:
 
 - **Strategy A**: re-paste a previous version and re-publish. Webflow keeps a publish history under **Project Settings → Backups**.
 - **Strategy B**: revert to a previous file on your CDN, or change the script tag URL back to a prior version.
+- **Strategy C, pasted tag**: paste the previous tag again and publish. Its asset is still there unless you deleted it.
+- **Strategy C, OAuth app**: check out the version you want and deploy it again.
 
 Always tag releases (`git tag v1.2.3`) so you can build any past version with `git checkout v1.2.3 && bun run build`.
 
@@ -245,7 +250,7 @@ After publishing, on the live site:
 
 1. Open DevTools → Network tab.
 2. Reload the page.
-3. Confirm `main.js` (your script) loads with status 200 and the expected file size.
+3. Confirm your script (`main.js`, or `viteflow-bundle-*.js.txt`) loads with status 200 and the expected file size.
 4. Check Console for `[viteflow:global] page loaded: /...` messages. If you see them, your code is running.
 
 If you don't see those logs but you do see your script in Network, check that the `<script>` tag is in the **published** HTML — view source on the live page.

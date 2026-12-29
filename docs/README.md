@@ -13,8 +13,7 @@ Reusable Bun + Vite template for building Webflow custom JavaScript with live re
 7. [Production](./production.md) — building, shipping to Webflow, CDN hosting
 8. [Recipes](./recipes.md) — patterns for GSAP, jQuery, IntersectionObserver, fetch, idempotency
 9. [Troubleshooting](./troubleshooting.md) — common errors and fixes
-10. [Architecture](./architecture.md) — internals, file layout, request flow
-11. [Scripts](./scripts.md) — reference for every `package.json` script
+10. [Scripts](./scripts.md) — reference for every `package.json` script
 
 ## Quickstart
 
@@ -38,19 +37,19 @@ Run:
 bun dev
 ```
 
-Browser opens `http://localhost:5173/`. You see your Webflow staging site with localhost JS injected. Edit any `/src` file, and the browser reloads with your changes.
+Browser opens `http://localhost:5173/`. You see your Webflow staging site with localhost JS injected. Edit a `.ts` file in `/src` and the browser reloads; CSS edits apply in place.
 
 ## What you get
 
 - File-based routing for `window.location.pathname` (Next.js style)
-- Full browser reloads on TypeScript, TSX, and CSS edits
-- Source maps in dev so console errors point at original `.ts` and `.tsx` lines
+- Full browser reloads on TypeScript edits, in-place updates for CSS
+- Source maps in dev so console errors point at original `.ts` lines
 - Single-file IIFE production bundle with embedded CSS
 - Zero edits to your Webflow site during development
 - Strict TypeScript + Biome linting + formatter out of the box
 
 ## Prerequisites
 
-- [Bun](https://bun.sh) ≥ 1.0
+- [Bun](https://bun.sh) (tested on 1.5) and [Node.js](https://nodejs.org) 22.12 or newer
 - A Webflow site with a published staging URL (the free `*.webflow.io` URL works)
 - Chrome or Firefox for development

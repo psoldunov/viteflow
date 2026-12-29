@@ -1,11 +1,11 @@
 # Handlers
 
-Every route file (and `_global.ts` or `_global.tsx`) exports a default function — the **handler** — that viteflow calls when the URL matches.
+Every route file (and `_global.ts`) exports a default function — the **handler** — that viteflow calls when the URL matches.
 
 ## Signature
 
 ```ts
-import type { RouteHandler } from '../viteflow/types';
+import type { RouteHandler } from '../viteflow/types.ts';
 
 const handler: RouteHandler = (ctx) => {
 	// your code
@@ -14,7 +14,7 @@ const handler: RouteHandler = (ctx) => {
 export default handler;
 ```
 
-The exported value must be a function. If a file under `/src` does not export a default function, viteflow skips it with a console warning.
+The exported value must be a function. If a file under `/src` does not export a default function, viteflow skips it and logs a console error.
 
 ## The context object
 
@@ -22,8 +22,11 @@ The exported value must be a function. If a file under `/src` does not export a 
 type RouteContext = {
 	params: Record<string, string>;
 	path: string;
+	locale: string | null;
 };
 ```
+
+For the query string or the hash, read `location.search` and `location.hash`.
 
 ### `params`
 
@@ -32,10 +35,10 @@ An object whose keys come from the dynamic segments in the route filename and wh
 | File | URL | `params` |
 |------|-----|----------|
 | `src/blog/[slug].ts` | `/blog/hello-world` | `{ slug: 'hello-world' }` |
-| `src/users/[id]/posts/[postId].tsx` | `/users/42/posts/9` | `{ id: '42', postId: '9' }` |
-| `src/about.tsx` | `/about` | `{}` |
+| `src/users/[id]/posts/[postId].ts` | `/users/42/posts/9` | `{ id: '42', postId: '9' }` |
+| `src/about.ts` | `/about` | `{}` |
 
-For `_global.ts` and `_global.tsx`, `params` is always `{}` since the global handler is not tied to a route pattern.
+For `_global.ts`, `params` is always `{}` since the global handler is not tied to a route pattern.
 
 Values are always strings. If you need numbers, parse them yourself:
 
@@ -58,6 +61,12 @@ const handler: RouteHandler = ({ path }) => {
 };
 ```
 
+On a secondary locale, `path` leaves out the locale segment.
+
+### `locale`
+
+The locale slug from the URL, such as `'es'`, or `null` on the primary locale. See [Routing → Locales](./routing.md#locales).
+
 ## Return value
 
 The handler may return:
@@ -78,23 +87,23 @@ The router awaits async handlers but does not block other side effects. The Webf
 
 ## When handlers run
 
-1. **Initial page load.** As soon as `dist/main.js` (or `/viteflow/main.ts` in dev) executes, the router runs `dispatch(window.location.pathname)`. The global handler runs first, then the matched route handler.
-2. **Dev reload.** When you save a file under `/src`, the default Vite config triggers a full browser reload. The bundle runs from scratch, then the global handler and matched route handler run again.
+1. **Initial page load.** As soon as `dist/main.js` (or `/viteflow/main.ts` in dev) executes, the router matches `window.location.pathname`. The global handler runs first, then the matched route handler.
+2. **Dev reload.** When you save a `.ts` file under `/src`, the browser does a full reload. The bundle runs from scratch, then the global handler and matched route handler run again.
 
 Webflow uses traditional full-page navigation. Each link click triggers a complete page reload, which runs the bundle from scratch. There is no SPA-style client-side routing in viteflow itself.
 
 ## Idempotency still helps
 
-The default template full-reloads on save, so ordinary dev edits start with a fresh DOM. Idempotency still matters when a handler can run more than once on the same page, such as after custom HMR changes, manual re-dispatch, or widget reinitialization. Without guards, side effects can stack up:
+`.ts` edits reload the page, so ordinary dev edits start with a fresh DOM. Idempotency still matters when a handler can run more than once on the same page, such as after manual re-dispatch or widget reinitialization. Without guards, side effects can stack up:
 
 ```ts
-// BAD — every save adds a duplicate listener
+// BAD — every extra run adds a duplicate listener
 const handler: RouteHandler = () => {
 	document.querySelector('button')?.addEventListener('click', onClick);
 };
 ```
 
-After 5 saves, the button has 5 listeners.
+After 5 runs, the button has 5 listeners.
 
 Make handlers idempotent. Three patterns:
 
@@ -146,7 +155,7 @@ Pattern 3 is the most general. It also self-documents what each handler owns.
 If your handler throws (sync) or rejects (async), viteflow:
 
 1. Catches the error so other handlers and the page itself are unaffected.
-2. Logs `[viteflow] handler error in <filePath> (<pattern>)` to the console.
+2. Logs `[viteflow] handler error in <filePath>` to the console.
 
 You do **not** need to wrap your handler in try/catch unless you want custom error reporting:
 
@@ -167,7 +176,7 @@ The same applies to the global handler — its errors are caught separately and 
 
 You can `import` shared utilities, types, or constants from other files inside `/src`. Vite resolves them at build time.
 
-The router scans `/src/**/*.ts` and `/src/**/*.tsx` and treats every match as a route candidate. To keep utility files out of the route table, prefix the file or folder with an underscore (`_`):
+The router scans `/src/**/*.ts` and treats every match as a route candidate, apart from `*.d.ts` and `*.test.ts`. To keep utility files out of the route table, prefix the file or folder with an underscore (`_`):
 
 ```
 src/
@@ -179,13 +188,13 @@ src/
   _utils.ts            ← single-file convention also works
 ```
 
-Any path segment starting with `_` is skipped silently. No "no default export" warning.
+Any file or folder starting with `_` is skipped silently, with no "no default export" error. `src/_global.ts` is the one exception.
 
 Import them normally:
 
 ```ts
 // src/blog/[slug].ts
-import type { RouteHandler } from '../../viteflow/types';
+import type { RouteHandler } from '../../viteflow/types.ts';
 import { fetchPost } from '../_lib/fetcher';
 import { qs } from '../_lib/dom';
 
@@ -200,7 +209,7 @@ export default handler;
 If you forget the `_` prefix and the file does not have a default-export function, the router logs:
 
 ```
-[viteflow] /src/lib/fetcher.ts has no default export — skipped
+[viteflow] /src/lib/fetcher.ts skipped: no default export
 ```
 
 That is harmless but noisy. Prefer the `_` convention.
