@@ -50,6 +50,6 @@ Browser opens `http://localhost:5173/`. You see your Webflow staging site with l
 
 ## Prerequisites
 
-- [Bun](https://bun.sh) ≥ 1.0
+- [Bun](https://bun.sh) (tested on 1.5) and [Node.js](https://nodejs.org) 22.12 or newer
 - A Webflow site with a published staging URL (the free `*.webflow.io` URL works)
 - Chrome or Firefox for development
