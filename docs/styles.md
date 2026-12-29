@@ -1,6 +1,6 @@
 # Styles
 
-Viteflow ships with full CSS support: import styles from any TypeScript file, get HMR in dev, and end up with a single self-contained `dist/main.js` in production.
+Viteflow ships with full CSS support: import styles from any TypeScript file, see edits apply in place in dev, and end up with a single self-contained `dist/main.js` in production.
 
 ## Plain CSS
 
@@ -32,23 +32,18 @@ The CSS now applies on every page (because `_global.ts` runs everywhere).
 
 ## Per-route CSS
 
-You can scope CSS to a single route by importing it from that route's handler:
+Importing CSS from `src/checkout.ts` does **not** scope it to `/checkout`. All route files are in one bundle, so their CSS loads on every page.
 
-```ts
-// src/checkout.ts
-import type { RouteHandler } from '../viteflow/types';
-import './_styles/checkout.css';
+Scope with a selector instead. For example, add a `data-page="checkout"` attribute to the page's body or wrapper in Webflow:
 
-const handler: RouteHandler = () => {
-	// ...
-};
-
-export default handler;
+```css
+/* src/_styles/checkout.css */
+[data-page='checkout'] .cta-button {
+	width: 100%;
+}
 ```
 
-In production the bundle still has all CSS embedded — it is just included when the matching JS module is included. With `inlineDynamicImports: true` (Vite's lib mode default), every CSS import ends up in the same `<style>` tag.
-
-The naming `_styles/` uses the underscore convention so it is not scanned as a route. See [Handlers → Importing shared utilities](./handlers.md#importing-shared-utilities).
+The `_styles/` folder starts with an underscore, so it is not scanned for routes. See [Handlers → Importing shared utilities](./handlers.md#importing-shared-utilities).
 
 ## How it works
 
@@ -57,13 +52,13 @@ The naming `_styles/` uses the underscore convention so it is not scanned as a r
 Vite handles CSS natively. When you import `./styles.css` from `_global.ts`, the dev server:
 
 1. Transforms the import into a JS module that injects a `<style>` tag.
-2. Sends a full browser reload when saved CSS changes under `/src`.
+2. Applies saved CSS changes in place, without reloading the page.
 
 ### Production
 
 The Vite plugin [`vite-plugin-css-injected-by-js`](https://github.com/marco-prontera/vite-plugin-css-injected-by-js) (configured in `vite.config.ts`) takes the extracted CSS and inlines it into a runtime `<style>` injection inside `dist/main.js`.
 
-Result: **one file**, no separate `.css` for you to host or paste. When the bundle runs in the browser, it appends a `<style>` tag to `<head>` containing all your CSS.
+Result: **one file**, no separate `.css` for you to host or paste. When the bundle runs in the browser, it appends a `<style>` tag to `<head>` containing all your CSS, before any handler runs, as in dev.
 
 ## Sass
 
@@ -138,7 +133,7 @@ Webflow exposes useful selectors you can rely on:
 - Element IDs: `#your-element`
 - Webflow-generated classes: `.w-button`, `.w-form`, etc. (avoid relying on these — they may change)
 - CMS bindings: `[data-w-cms]`
-- The `body` `data-wf-page` attribute, useful for page-level scoping
+- The `data-wf-page` attribute on `<html>`, useful for page-level scoping
 
 For maintainability, prefer adding stable class names in the Designer and targeting those.
 
@@ -151,32 +146,30 @@ If you need to override Webflow with the same selector, use either higher specif
 
 ## CSS-in-JS / Tailwind
 
-Viteflow does not bundle Tailwind by default (the original Biome config had Tailwind class sorting; that was removed in this template). If you want Tailwind:
+Viteflow does not include Tailwind. To add Tailwind v4:
 
-1. `bun add -d tailwindcss postcss autoprefixer`
-2. `bunx tailwindcss init -p`
-3. Update `tailwind.config.js`:
-
-```js
-export default {
-	content: ['./src/**/*.{ts,html}'],
-	theme: { extend: {} },
-	plugins: [],
-};
-```
-
-4. Create `src/_styles/tailwind.css`:
-
-```css
-@tailwind base;
-@tailwind components;
-@tailwind utilities;
-```
-
-5. Import in `_global.ts`:
+1. `bun add -d tailwindcss @tailwindcss/vite`
+2. Add the plugin to `vite.config.ts`:
 
 ```ts
-import './_styles/tailwind.css';
+import tailwindcss from '@tailwindcss/vite';
+
+// in the existing plugins array:
+plugins: [tailwindcss() /* , ...the others */],
 ```
 
-The full Tailwind output gets bundled into `dist/main.js`. Use Tailwind's content scanning to keep the bundle small.
+3. Add the import to `src/styles.css`:
+
+```css
+@import "tailwindcss";
+```
+
+There is no init command and no config file. The output is bundled into `dist/main.js`.
+
+That import includes Tailwind's preflight reset, which would restyle your Webflow page. To leave Webflow's base styles alone, import only the theme and utilities instead:
+
+```css
+@layer theme, utilities;
+@import "tailwindcss/theme.css" layer(theme);
+@import "tailwindcss/utilities.css" layer(utilities);
+```

@@ -10,20 +10,18 @@ Your `/src` directory does not contain a file that maps to `/xyz`.
 - Add `src/[slug].ts` if `xyz` is one of many dynamic values.
 - Check the [Routing](./routing.md) conversion table to see how filenames map to URLs.
 
-This is a warning, not an error. The page still renders.
+This is a warning, not an error, and it appears in dev only. The page still renders.
 
-## "Duplicate route" error at startup
+## Duplicate route error in the console
 
-You have two files that produce the same route pattern. The most common collision:
+Two files produce the same route, most often:
 
 ```
 src/blog.ts
 src/blog/index.ts
 ```
 
-Both produce `/blog`. Delete one of them.
-
-The error message names the conflicting files explicitly.
+Both produce `/blog`. The first file in alphabetical path order is kept and the second is skipped. Delete one of them.
 
 ## Page loads but my code doesn't run
 
@@ -34,9 +32,9 @@ The error message names the conflicting files explicitly.
 3. Look for module loading errors. If `/viteflow/main.ts` returns a 5xx, restart `bun dev`.
 4. Look for syntax errors in your `/src` files. Vite compiles on demand and reports errors in the terminal.
 
-## "Failed to fetch" or proxy timeout
+## 502 page from the dev server
 
-The dev server can't reach `webflowStagingUrl`.
+The dev server can't reach `webflowStagingUrl`. The page shows the reason.
 
 1. Open the URL in a browser yourself. Does the site load?
 2. Check the URL for typos in `viteflow.config.ts`.
@@ -108,19 +106,17 @@ bunx source-map-explorer dist/main.js
 
 ## My handler runs again but old behavior persists
 
-Your handler is probably not idempotent. This can happen if you customize the dev config to hot-update in place, manually re-dispatch routes, or initialize the same widget more than once. Each run can add new event listeners on top of old ones, or duplicate DOM elements.
+Your handler is probably not idempotent. This can happen if you manually re-dispatch routes or initialize the same widget more than once. Each run can add new event listeners on top of old ones, or duplicate DOM elements.
 
 Use a cleanup pattern. See [Handlers → Idempotency](./handlers.md#idempotency-still-helps) for three patterns.
 
-## Forms in dev fail with "Method Not Allowed"
+## Forms in dev fail with a 404
 
-The proxy forwards GET and HEAD only. POST submissions get rejected by Vite's middleware.
+The proxy does not forward form submissions. The only POST it passes on is Webflow's password form.
 
 Workaround:
-- Test forms against the live Webflow URL (not via the proxy).
+- Test forms on the published Webflow URL (not via the proxy).
 - Or temporarily intercept the form `submit` event in your handler so it never reaches the network in dev.
-
-A future version may add POST proxying.
 
 ## Vite reports "port 5173 in use"
 
@@ -172,12 +168,12 @@ Fixes:
 - Add `!important` (sparingly).
 - Override at a parent: `.section .cta-button`.
 
-## Production bundle works locally with `bun run preview` but not on Webflow
+## Code works in dev but not on the live site
 
 Things to check:
 
 1. **Did you publish?** Saving Webflow Custom Code is not enough. Click **Publish** in the Designer.
-2. **Right script tag?** Inline scripts go inside `<script>...</script>`. CDN-hosted scripts use `<script src="..." defer></script>`. Don't mix.
+2. **Right script tag?** Inline scripts go inside `<script data-viteflow-bundle>...</script>`. CDN-hosted scripts use `<script src="..." data-viteflow-bundle defer></script>`. Don't mix. `bun dev` strips tags with that attribute; without it, the live and local bundles both run.
 3. **Console errors?** Open DevTools on the live site and read the actual error.
 4. **CORS?** If your script makes fetch calls, the API needs to allow requests from your Webflow domain.
 

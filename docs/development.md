@@ -6,10 +6,10 @@ This page explains how the dev server works, what you can do with it, and how to
 
 `bun dev` starts Vite. A custom Vite plugin (`viteflow/plugin-webflow-proxy.ts`) adds catch-all middleware that:
 
-1. Lets Vite handle requests it knows about (your TS/TSX modules, the Vite client, source maps).
-2. For everything else, fetches the same path from `webflowStagingUrl`, returns it. If the response is HTML, it (a) **strips any `<script ... data-viteflow-bundle ...></script>` tag** from the markup so a previously deployed bundle doesn't run alongside your dev code, and (b) injects the Vite HMR client and a `<script type="module" src="/viteflow/main.ts" data-viteflow></script>` tag before `</body>`.
+1. Lets Vite handle requests it knows about (your TypeScript modules, the Vite client, source maps).
+2. For everything else, fetches the same path from `webflowStagingUrl` and returns it. If Webflow serves the response as `text/html`, it (a) **strips any `<script ... data-viteflow-bundle ...></script>` tag** from the markup so a previously deployed bundle doesn't run alongside your dev code, and (b) adds the Vite client and a `<script type="module" src="/viteflow/main.ts" data-viteflow></script>` tag before `</body>`.
 
-You navigate around `http://localhost:5173/` exactly as if it were your live Webflow site. Your `/src` code runs on top of it. Edits trigger a full browser reload.
+You navigate around `http://localhost:5173/` exactly as if it were your live Webflow site. Your `/src` code runs on top of it.
 
 ## Request flow
 
@@ -28,8 +28,7 @@ Browser                Dev server                     Webflow staging
    │                       │◀───────────────────────────────│
    │                       │   200 OK, text/html            │
    │                       │                                │
-   │                       │  injectScript(html)            │
-   │                       │  transformIndexHtml(html)      │
+   │                       │  Add the dev scripts           │
    │  200 OK, text/html    │                                │
    │◀──────────────────────│                                │
    │                       │                                │
@@ -54,29 +53,32 @@ Browser                Dev server                     Webflow staging
 Anything Vite cannot serve from your local source tree:
 
 - HTML pages from your Webflow site
-- CDN-hosted assets that Webflow references with absolute paths (`/css/site.css`, `/images/...`)
-- Form actions (Webflow forms POST to absolute paths)
+- Assets that Webflow references with root-relative paths (`/css/site.css`, `/images/...`)
+- `/sitemap.xml`, PDFs and images opened directly, which come through untouched
+
+Redirects are passed to the browser, and a redirect to the staging origin becomes a localhost path, so `/old` to `/new` behaves as in production. When the staging site can't be reached, you get a 502 page with the reason.
+
+Only GET and HEAD requests are proxied, plus the password form described below. Any other POST gets a 404.
 
 What does **not** get proxied (Vite handles directly):
 
 - `/viteflow/main.ts` — your bundle entry, transformed on the fly
-- `/src/**/*.ts` and `/src/**/*.tsx` — your route modules
-- `/@vite/client` — Vite's HMR client script
+- `/src/**/*.ts` — your route modules
+- `/@vite/client` — Vite's client script
 - `/@id/*`, `/@fs/*`, `/node_modules/.vite/*` — Vite internals
 - `/src/**/*.css` — your stylesheets, served by Vite
 
+## Password-protected staging
+
+Open the page, enter the password on Webflow's own form, and carry on. The proxy forwards only that form (`POST /.wf_auth`) and keeps the unlock cookie in memory, so restarting the dev server asks again. Webflow does not document this endpoint.
+
+Private staging that needs a Webflow login (Enterprise) is not supported.
+
 ## Reload behavior
 
-When you save a file under `/src` or `viteflow/`:
+Editing a `.ts` file in `src/` or `viteflow/`, or creating or deleting a route file, reloads the page. Your global and route handlers run again on a clean DOM.
 
-1. Vite detects the file change.
-2. The template's `fullReloadOnProjectChanges` Vite plugin invalidates affected modules.
-3. Vite sends a `full-reload` message to the browser.
-4. The page reloads against the proxied Webflow HTML and re-runs your global and route handlers from scratch.
-
-Net effect: changes appear immediately, but the DOM starts clean on every update. This avoids stale event listeners, duplicated widgets, and other side effects that can happen when DOM scripts are hot-swapped in place.
-
-CSS imported from `/src` also reloads the page in dev. Production still emits a single `dist/main.js` with embedded CSS.
+CSS edits apply in place without a reload. This is Vite's own behaviour.
 
 ### When the dev server restarts
 
@@ -109,15 +111,13 @@ Open DevTools → Console to see them.
 
 ## Source maps
 
-Inline source maps are enabled in dev. When your handler throws, the stack trace points at the original `.ts` or `.tsx` file and line number, not the compiled output.
+Inline source maps are enabled in dev. When your handler throws, the stack trace points at the original `.ts` file and line number, not the compiled output.
 
 In production, source maps are emitted as a separate `dist/main.js.map` file. You decide whether to ship it (helpful for error tracking) or strip it (smaller transfer).
 
 ## Forms and external links
 
-When the user submits a Webflow form, the form posts to `http://localhost:5173/...`. The proxy forwards GET and HEAD requests to Webflow but **not POST**. Form submissions in dev will fail with `Method Not Allowed` from Vite's middleware.
-
-Workaround: temporarily disable form behavior in dev, or test form submissions against the live Webflow URL outside the proxy.
+The proxy does **not** forward form submissions: a POST from `localhost` gets a 404. Intercept the form in dev, or test submissions on the published Webflow URL.
 
 External links (anchors with absolute `https://...` URLs) work normally — they just navigate the browser away from `localhost`.
 
