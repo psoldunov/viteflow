@@ -156,13 +156,16 @@ An app that Webflow hasn't reviewed can only be installed in the Workspace that 
 
 If Webflow refuses the script, deploy prints the tag, so the upload is still usable. Paste it only if the app has never placed the script on this site.
 
-To go back to pasting, first take the app's script off the site, or both copies run. Send this request with the token from `.env.local`, publish, and then remove `WEBFLOW_OAUTH_TOKEN`:
+To go back to pasting, publish only at the end. The live site keeps its current bundle until then:
 
-```sh
-curl -X DELETE -H "Authorization: Bearer <WEBFLOW_OAUTH_TOKEN>" https://api.webflow.com/v2/sites/<WEBFLOW_SITE_ID>/custom_code
-```
+1. Take the app's script off the site, with the token from `.env.local`. This removes every script the app has placed there. For an EU-hosted site, use `api.eu.webflow.com`.
 
-It removes every script this app has placed on the site.
+   ```sh
+   curl -X DELETE -H "Authorization: Bearer <WEBFLOW_OAUTH_TOKEN>" https://api.webflow.com/v2/sites/<WEBFLOW_SITE_ID>/custom_code
+   ```
+
+2. Remove `WEBFLOW_OAUTH_TOKEN` from `.env.local` and set `WEBFLOW_API_TOKEN`.
+3. Run `bun run deploy`, paste the tag into Footer Code, save, and publish.
 
 #### How the upload works
 
