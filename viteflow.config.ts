@@ -9,14 +9,6 @@ export default defineConfig({
 
 	port: 5173,
 
-	/** Open Webflow staging on `bun dev`. Set false for local /index.html preview. */
+	/** Open the proxied staging site in your browser on `bun dev`. */
 	openOnDev: true,
-
-	/**
-	 * Settings for `bun run deploy`. Prefer setting WEBFLOW_SITE_ID in .env.local
-	 * over editing this — env always wins. Uncomment for committed defaults.
-	 */
-	// deploy: {
-	// 	siteId: 'your-webflow-site-id',
-	// },
 });

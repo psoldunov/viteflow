@@ -1,141 +1,106 @@
-const API_BASE = 'https://api.webflow.com/v2';
+const DEFAULT_API_URL = 'https://api.webflow.com/v2';
 
-export type Asset = {
-	id: string;
-	originalFileName?: string;
-	displayName?: string;
-	hostedUrl?: string;
-	assetUrl?: string;
-};
-
-export type CreateAssetResponse = {
-	id: string;
+type CreateAssetResponse = {
 	uploadUrl: string;
 	uploadDetails: Record<string, string>;
+	contentType?: string;
 	hostedUrl?: string;
 	assetUrl?: string;
-	contentType?: string;
 };
 
-export class WebflowApiError extends Error {
-	status: number;
-	body: string;
-	constructor(status: number, body: string, message: string) {
-		super(message);
-		this.status = status;
-		this.body = body;
+type UploadAssetOptions = {
+	token: string;
+	siteId: string;
+	fileName: string;
+	/** MD5 of `bytes`, hex-encoded. Webflow requires it. */
+	md5: string;
+	bytes: Uint8Array<ArrayBuffer>;
+	/** API base URL. An EU-hosted site needs `https://api.eu.webflow.com/v2`. */
+	apiUrl?: string;
+};
+
+/**
+ * Explains the two authorization errors a deploy token commonly runs into.
+ *
+ * @param status - HTTP status of the failed request.
+ * @param body - Its response body.
+ * @returns Advice to append to the error message, or an empty string.
+ */
+function authHint(status: number, body: string): string {
+	if (status !== 403) return '';
+	if (body.includes('missing_scopes')) {
+		return '\n\n[viteflow] The token lacks a scope. Generate a new one with assets:write.';
 	}
+	if (body.includes('invalid_auth_version')) {
+		return (
+			'\n\n[viteflow] Either WEBFLOW_SITE_ID is a site this token cannot access, ' +
+			'or the token is a legacy v1 token. Generate a new one at ' +
+			'Webflow → Site Settings → Apps & Integrations → API access.'
+		);
+	}
+	return '';
 }
 
-export class WebflowApi {
-	private token: string;
-	private siteId: string;
+/**
+ * Throws when a response is not a success.
+ *
+ * @param label - What was requested, for the message.
+ * @param res - The response to check.
+ * @throws Error with the status, the body and advice when there is any.
+ */
+async function assertOk(label: string, res: Response): Promise<void> {
+	if (res.ok) return;
+	const body = await res.text();
+	throw new Error(
+		`[viteflow] ${label} → ${res.status} ${res.statusText}: ${body}${authHint(res.status, body)}`,
+	);
+}
 
-	constructor(token: string, siteId: string) {
-		this.token = token;
-		this.siteId = siteId;
+/**
+ * Uploads a file to a site's assets: registers it with Webflow, then posts the
+ * bytes to the storage URL Webflow returns.
+ *
+ * @param options - Credentials, target site and file.
+ * @returns The public URL of the asset.
+ * @throws Error when either request fails or Webflow returns no URL.
+ */
+export async function uploadAsset({
+	token,
+	siteId,
+	fileName,
+	md5,
+	bytes,
+	apiUrl = DEFAULT_API_URL,
+}: UploadAssetOptions): Promise<string> {
+	const created = await fetch(`${apiUrl}/sites/${siteId}/assets`, {
+		method: 'POST',
+		headers: {
+			Authorization: `Bearer ${token}`,
+			accept: 'application/json',
+			'content-type': 'application/json',
+		},
+		body: JSON.stringify({ fileName, fileHash: md5 }),
+	});
+	await assertOk('create asset', created);
+	const asset = (await created.json()) as CreateAssetResponse;
+
+	const form = new FormData();
+	for (const [key, value] of Object.entries(asset.uploadDetails)) {
+		form.append(key, value);
 	}
+	form.append(
+		'file',
+		new Blob([bytes], { type: asset.contentType ?? 'text/plain' }),
+		fileName,
+	);
+	await assertOk(
+		'upload asset',
+		await fetch(asset.uploadUrl, { method: 'POST', body: form }),
+	);
 
-	private async request<T>(
-		method: string,
-		path: string,
-		body?: unknown,
-	): Promise<T> {
-		const res = await fetch(`${API_BASE}${path}`, {
-			method,
-			headers: {
-				Authorization: `Bearer ${this.token}`,
-				accept: 'application/json',
-				...(body !== undefined ? { 'content-type': 'application/json' } : {}),
-			},
-			body: body !== undefined ? JSON.stringify(body) : undefined,
-		});
-
-		if (!res.ok) {
-			const text = await res.text();
-			let hint = '';
-			if (res.status === 403 && text.includes('invalid_auth_version')) {
-				hint =
-					'\n\n[viteflow] 403 invalid_auth_version. Common causes:' +
-					'\n  1. WEBFLOW_SITE_ID points to a site this token cannot access. Check ' +
-					'`curl -H "Authorization: Bearer $WEBFLOW_API_TOKEN" https://api.webflow.com/v2/sites`.' +
-					'\n  2. Token is a legacy v1 site token. Generate a fresh one at ' +
-					'Webflow → Site Settings → Apps & Integrations → API access.';
-			} else if (res.status === 403 && text.includes('missing_scopes')) {
-				hint =
-					'\n\n[viteflow] Token is missing required scopes. ' +
-					'Regenerate it with assets:read and assets:write.';
-			}
-			throw new WebflowApiError(
-				res.status,
-				text,
-				`Webflow API ${method} ${path} → ${res.status} ${res.statusText}: ${text}${hint}`,
-			);
-		}
-
-		if (res.status === 204) return undefined as T;
-		const ct = res.headers.get('content-type') ?? '';
-		if (!ct.includes('application/json')) return undefined as T;
-		return (await res.json()) as T;
+	const url = asset.hostedUrl ?? asset.assetUrl;
+	if (!url) {
+		throw new Error('[viteflow] Webflow returned no URL for the asset.');
 	}
-
-	async listAssets(): Promise<Asset[]> {
-		const all: Asset[] = [];
-		const limit = 100;
-		const maxPages = 200;
-		for (let page = 0; page < maxPages; page++) {
-			const res = await this.request<{ assets?: Asset[] }>(
-				'GET',
-				`/sites/${this.siteId}/assets?limit=${limit}&offset=${page * limit}`,
-			);
-			const items = res.assets ?? [];
-			all.push(...items);
-			if (items.length < limit) return all;
-		}
-		throw new Error(
-			`[viteflow] listAssets exceeded ${maxPages} pages (${maxPages * limit} assets). Aborting to prevent runaway pagination.`,
-		);
-	}
-
-	async createAsset(
-		fileName: string,
-		fileHashMd5: string,
-	): Promise<CreateAssetResponse> {
-		return this.request<CreateAssetResponse>(
-			'POST',
-			`/sites/${this.siteId}/assets`,
-			{ fileName, fileHash: fileHashMd5 },
-		);
-	}
-
-	async uploadAssetBinary(
-		uploadUrl: string,
-		uploadDetails: Record<string, string>,
-		bytes: Uint8Array,
-		contentType: string,
-		fileName: string,
-	): Promise<void> {
-		const form = new FormData();
-		for (const [key, value] of Object.entries(uploadDetails)) {
-			form.append(key, value);
-		}
-		form.append(
-			'file',
-			new Blob([bytes as BlobPart], { type: contentType }),
-			fileName,
-		);
-		const res = await fetch(uploadUrl, { method: 'POST', body: form });
-		if (!res.ok) {
-			const text = await res.text();
-			throw new WebflowApiError(
-				res.status,
-				text,
-				`S3 upload → ${res.status} ${res.statusText}: ${text}`,
-			);
-		}
-	}
-
-	async deleteAsset(assetId: string): Promise<void> {
-		await this.request('DELETE', `/assets/${assetId}`);
-	}
+	return url;
 }

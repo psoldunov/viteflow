@@ -1,162 +1,84 @@
+/**
+ * @file Uploads dist/main.js to Webflow as a site asset and prints the script
+ * tag to paste. Run by `bun run deploy`, after the build.
+ */
 import { createHash } from 'node:crypto';
 import { readFile } from 'node:fs/promises';
-import { resolve } from 'node:path';
-import { pathToFileURL } from 'node:url';
-import type { ViteflowConfig } from './config';
-import { VITEFLOW_BUNDLE_MARKER } from './marker';
-import { WebflowApi } from './webflow-api';
+import { VITEFLOW_BUNDLE_MARKER } from './marker.ts';
+import { uploadAsset } from './webflow-api.ts';
 
 const ASSET_PREFIX = 'viteflow-bundle-';
-const ASSET_SUFFIX = '.js.txt';
 const BUNDLE_PATH = 'dist/main.js';
 
-async function loadConfig(): Promise<ViteflowConfig> {
-	const path = resolve(process.cwd(), 'viteflow.config.ts');
-	const mod = (await import(pathToFileURL(path).href)) as {
-		default: ViteflowConfig;
-	};
-	if (!mod.default) {
-		throw new Error(
-			'[viteflow] viteflow.config.ts must default-export a config.',
-		);
+/**
+ * Reads a required setting from the environment.
+ *
+ * @param name - The variable's name.
+ * @returns Its trimmed value.
+ * @throws Error when it is unset or blank.
+ */
+function requireEnv(name: string): string {
+	const value = process.env[name]?.trim();
+	if (!value) {
+		throw new Error(`[viteflow] Missing ${name}. Add it to .env.local.`);
 	}
-	return mod.default;
+	return value;
 }
 
-function md5Hex(bytes: Uint8Array): string {
-	return createHash('md5').update(bytes).digest('hex');
-}
-
-function shortNumber(n: number): string {
-	if (n < 1024) return `${n} B`;
-	if (n < 1024 * 1024) return `${(n / 1024).toFixed(1)} KB`;
-	return `${(n / (1024 * 1024)).toFixed(2)} MB`;
-}
-
-function checkArgs(argv: string[]): void {
-	for (const arg of argv) {
-		if (arg === '--help' || arg === '-h') {
-			console.log(
-				[
-					'Usage: bun viteflow/deploy.ts',
-					'',
-					'Builds dist/main.js, uploads it to Webflow as a site asset, and prints',
-					'a <script> tag for you to paste into Webflow → Project Settings → Custom',
-					'Code → Footer Code. Re-running the script wipes the previous viteflow',
-					'asset and gives you a new tag to paste.',
-					'',
-					'The printed tag is marked with `data-viteflow-bundle` so `bun dev` knows',
-					'to strip it from the proxied page — no double-loading during development.',
-				].join('\n'),
-			);
-			process.exit(0);
-		}
-		throw new Error(`Unknown deploy flag: ${arg}`);
-	}
-}
-
-async function main(): Promise<void> {
-	checkArgs(process.argv.slice(2));
-	const config = await loadConfig();
-
-	const siteId = (
-		process.env.WEBFLOW_SITE_ID ??
-		config.deploy?.siteId ??
-		''
-	).trim();
-	const token = (process.env.WEBFLOW_API_TOKEN ?? '').trim();
-
-	if (!siteId) {
-		throw new Error(
-			'[viteflow] Missing site ID. Set WEBFLOW_SITE_ID in .env.local (preferred) or deploy.siteId in viteflow.config.ts.',
-		);
-	}
-	if (!token) {
-		throw new Error(
-			'[viteflow] Missing WEBFLOW_API_TOKEN. Add it to .env.local. The token needs the assets:read and assets:write scopes.',
-		);
-	}
-
-	const bundlePath = resolve(process.cwd(), BUNDLE_PATH);
-	let bundle: Buffer;
+/**
+ * Reads the built bundle.
+ *
+ * @returns Its bytes.
+ * @throws Error when there is no build yet.
+ */
+async function readBundle(): Promise<Uint8Array<ArrayBuffer>> {
 	try {
-		bundle = await readFile(bundlePath);
-	} catch {
+		return new Uint8Array(await readFile(BUNDLE_PATH));
+	} catch (cause) {
 		throw new Error(
-			`[viteflow] ${BUNDLE_PATH} not found. Run "bun run build" first (or use "bun run deploy" which builds for you).`,
+			`[viteflow] Could not read ${BUNDLE_PATH}. Run "bun run deploy", which builds first.`,
+			{ cause },
 		);
 	}
-
-	const bytes = new Uint8Array(bundle);
-	const md5 = md5Hex(bytes);
-	const fileName = `${ASSET_PREFIX}${Date.now()}${ASSET_SUFFIX}`;
-
-	console.log(
-		`[viteflow] bundle: ${shortNumber(bytes.byteLength)}, md5=${md5}`,
-	);
-
-	const api = new WebflowApi(token, siteId);
-
-	console.log('[viteflow] uploading bundle as Webflow asset…');
-	const created = await api.createAsset(fileName, md5);
-	await api.uploadAssetBinary(
-		created.uploadUrl,
-		created.uploadDetails,
-		bytes,
-		created.contentType ?? 'text/plain',
-		fileName,
-	);
-	const hostedUrl = created.hostedUrl ?? created.assetUrl;
-	if (!hostedUrl) {
-		throw new Error(
-			'[viteflow] Asset upload succeeded but Webflow returned no hosted URL.',
-		);
-	}
-	console.log(`[viteflow] uploaded → ${hostedUrl}`);
-
-	console.log('[viteflow] cleaning up old viteflow asset(s)…');
-	const assets = await api.listAssets();
-	const oldAssets = assets.filter(
-		(a) =>
-			a.id !== created.id &&
-			(a.originalFileName ?? a.displayName ?? '').startsWith(ASSET_PREFIX),
-	);
-	for (const a of oldAssets) {
-		try {
-			await api.deleteAsset(a.id);
-		} catch (err) {
-			console.warn(
-				`[viteflow] could not delete old asset ${a.id}: ${(err as Error).message}`,
-			);
-		}
-	}
-	if (oldAssets.length > 0) {
-		console.log(`[viteflow] deleted ${oldAssets.length} old asset(s).`);
-	}
-
-	const scriptTag = `<script src="${hostedUrl}" ${VITEFLOW_BUNDLE_MARKER} defer></script>`;
-
-	const sep = '─'.repeat(72);
-	console.log('');
-	console.log(sep);
-	console.log(
-		'Paste this into Webflow → Project Settings → Custom Code → Footer Code,',
-	);
-	console.log('then click Save Changes and Publish.');
-	console.log('');
-	console.log(scriptTag);
-	console.log('');
-	console.log(
-		`The "${VITEFLOW_BUNDLE_MARKER}" attribute lets "bun dev" strip this tag`,
-	);
-	console.log(
-		'from proxied pages so the deployed bundle and the localhost dev bundle',
-	);
-	console.log('never run side-by-side.');
-	console.log(sep);
 }
 
-main().catch((err) => {
+/**
+ * Uploads the bundle and prints its tag.
+ *
+ * @remarks Older bundles are left in place on purpose: the live site loads the
+ * previous one until the new tag is pasted and published.
+ */
+async function deploy(): Promise<void> {
+	const siteId = requireEnv('WEBFLOW_SITE_ID');
+	const token = requireEnv('WEBFLOW_API_TOKEN');
+	const bytes = await readBundle();
+
+	console.log(
+		`[viteflow] uploading ${BUNDLE_PATH} (${(bytes.byteLength / 1024).toFixed(1)} KB)…`,
+	);
+	const url = await uploadAsset({
+		token,
+		siteId,
+		fileName: `${ASSET_PREFIX}${Date.now()}.js.txt`,
+		md5: createHash('md5').update(bytes).digest('hex'),
+		bytes,
+		apiUrl: process.env.WEBFLOW_API_URL?.trim() || undefined,
+	});
+
+	console.log(`
+Paste this over the old viteflow tag in Webflow → Site Settings → Custom Code →
+Footer Code, then save and publish:
+
+<script src="${url}" ${VITEFLOW_BUNDLE_MARKER} defer></script>
+
+The live site keeps using the previous ${ASSET_PREFIX}* asset until you publish.
+After that you can delete it in the Assets panel, or keep it to roll back.
+`);
+}
+
+try {
+	await deploy();
+} catch (err) {
 	console.error(err instanceof Error ? err.message : err);
-	process.exit(1);
-});
+	process.exitCode = 1;
+}
