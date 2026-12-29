@@ -1,7 +1,7 @@
 import { defineConfig, loadEnv, type ModuleNode, type Plugin } from 'vite';
 import cssInjectedByJsPlugin from 'vite-plugin-css-injected-by-js';
-import { pluginWebflowProxy } from './viteflow/plugin-webflow-proxy';
-import baseConfig from './viteflow.config';
+import { pluginWebflowProxy } from './viteflow/plugin-webflow-proxy.ts';
+import baseConfig from './viteflow.config.ts';
 
 function fullReloadOnProjectChanges(): Plugin {
 	return {

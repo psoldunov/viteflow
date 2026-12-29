@@ -14,7 +14,7 @@ your-project/
 ## The `defineConfig` helper
 
 ```ts
-import { defineConfig } from './viteflow/config';
+import { defineConfig } from './viteflow/config.ts';
 
 export default defineConfig({
 	webflowStagingUrl: 'https://your-site.webflow.io',
@@ -26,7 +26,7 @@ export default defineConfig({
 `defineConfig` is a typed identity function. It exists so your editor gives you autocomplete and inline documentation for every option. You could equally well do:
 
 ```ts
-import type { ViteflowConfig } from './viteflow/config';
+import type { ViteflowConfig } from './viteflow/config.ts';
 
 const config: ViteflowConfig = { webflowStagingUrl: '...' };
 export default config;

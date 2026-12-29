@@ -19,7 +19,7 @@ dist/
 Defaults:
 
 - **Format**: IIFE (immediately-invoked function expression). Safe to drop into any HTML, no module loader needed.
-- **Minified**: Yes (esbuild minifier).
+- **Minified**: Yes (Oxc minifier).
 - **Sourcemap**: Yes, separate file.
 - **CSS**: Embedded — `vite-plugin-css-injected-by-js` inlines all your stylesheets and injects them as a `<style>` tag at runtime. No separate `.css` to ship.
 - **Dependencies**: Bundled. Any library you import in `/src` (jQuery, GSAP, Swiper, etc.) becomes part of `main.js`.
