@@ -99,7 +99,7 @@ Best for: letting Webflow host the bundle.
 | Each release | Paste the printed tag into Footer Code, publish | Nothing: deploy places the script and publishes |
 | Token | `WEBFLOW_API_TOKEN` | `WEBFLOW_OAUTH_TOKEN`, from `bun run login` |
 
-With `WEBFLOW_OAUTH_TOKEN` set, deploy uses the app. Remove it to go back to pasting. Webflow accepts only OAuth tokens on its Custom Code API, so a site token can't skip the paste.
+With `WEBFLOW_OAUTH_TOKEN` set, deploy uses the app; without it, deploy prints the tag. Webflow accepts only OAuth tokens on its Custom Code API, so a site token can't skip the paste.
 
 Both ways need the **Site ID** from **Site Settings → General → Site ID** in `.env.local`, which you create by copying `.env.example`:
 
@@ -150,11 +150,19 @@ bun run deploy                # publishes to the webflow.io staging site
 bun run deploy --production   # publishes to staging and all custom domains
 ```
 
-Publishing sends out everything that is staged in the Designer, including other people's unpublished changes.
+Publishing sends out everything that is staged in the Designer, including other people's unpublished changes. It works the other way round too: once a bundle is on staging, the next publish to your custom domains takes it live, even when someone starts it from the Designer.
 
 An app that Webflow hasn't reviewed can only be installed in the Workspace that owns it. For a site in a client's Workspace, register the app there. Webflow allows one publish a minute, so wait before you follow a staging deploy with `--production`. Each deploy also registers a new version of the script, and Webflow caps a site at 800 registered scripts.
 
-If Webflow refuses the script, deploy prints the tag to paste, so the upload is still usable.
+If Webflow refuses the script, deploy prints the tag, so the upload is still usable. Paste it only if the app has never placed the script on this site.
+
+To go back to pasting, first take the app's script off the site, or both copies run. Send this request with the token from `.env.local`, publish, and then remove `WEBFLOW_OAUTH_TOKEN`:
+
+```sh
+curl -X DELETE -H "Authorization: Bearer <WEBFLOW_OAUTH_TOKEN>" https://api.webflow.com/v2/sites/<WEBFLOW_SITE_ID>/custom_code
+```
+
+It removes every script this app has placed on the site.
 
 #### How the upload works
 

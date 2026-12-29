@@ -79,21 +79,24 @@ async function placeAndPublish(
 		({ isFirst } = await applyScript(site, url, `sha384-${sha384}`));
 	} catch (err) {
 		printTag(url);
+		console.log(
+			'Paste it only if your app has never placed the script on this site. If it has, the code would run twice: deploy again instead.\n',
+		);
 		throw err;
 	}
 
+	if (isFirst) {
+		console.log(
+			'[viteflow] This is the first deploy through your app. If you pasted a viteflow tag into Footer Code before, delete it, or the code runs twice.',
+		);
+	}
 	const domains = isFirst ? [] : customDomains;
 	await publishSite(site, domains);
 	const names = domains.map((domain) => domain.url ?? domain.id);
 	console.log(
 		`[viteflow] publishing to ${['webflow.io staging', ...names].join(', ')}.`,
 	);
-	if (!isFirst) return;
-
-	console.log(
-		'[viteflow] This was the first deploy through your app. If you pasted a viteflow tag into Footer Code before, delete it, or the code runs twice.',
-	);
-	if (customDomains.length > 0) {
+	if (isFirst && customDomains.length > 0) {
 		throw new Error(
 			'[viteflow] The first deploy was not published to your custom domains. Check staging, then run the same command again.',
 		);

@@ -236,6 +236,18 @@ test('the first OAuth deploy stays on staging and says to remove a pasted tag', 
 	assert.match(production.output, /not published to your custom domains/);
 });
 
+test('warns about a pasted tag even when the first publish fails', async () => {
+	const { exitCode, output } = await runDeploy({
+		env: OAUTH_ENV,
+		answers: {
+			[GET_CODE]: { status: 404, body: { code: 'not_found' } },
+			[PUBLISH]: { status: 429, body: { code: 'too_many_requests' } },
+		},
+	});
+	assert.equal(exitCode, 1);
+	assert.match(output, /Footer Code/);
+});
+
 test('falls back to the tag when Webflow refuses the script', async () => {
 	const { exitCode, output, requests } = await runDeploy({
 		env: OAUTH_ENV,
@@ -244,6 +256,7 @@ test('falls back to the tag when Webflow refuses the script', async () => {
 	assert.equal(exitCode, 1);
 	assert.match(output, /bad URL/);
 	assert.ok(output.includes(TAG));
+	assert.match(output, /only if your app has never placed the script/);
 	assert.ok(!keysOf(requests).includes(PUBLISH));
 });
 
