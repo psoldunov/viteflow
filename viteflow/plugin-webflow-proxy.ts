@@ -1,7 +1,7 @@
 import type { ServerResponse } from 'node:http';
 import type { HtmlTagDescriptor, Plugin, ViteDevServer } from 'vite';
 import type { ViteflowConfig } from './config';
-import { VITEFLOW_BUNDLE_TAG_REGEX } from './marker';
+import { VITEFLOW_BUNDLE_TAG_REGEX } from './marker.ts';
 
 const ALLOWED_RESPONSE_HEADERS = new Set([
 	'content-type',

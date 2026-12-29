@@ -1,4 +1,4 @@
-import { defineConfig } from './viteflow/config';
+import { defineConfig } from './viteflow/config.ts';
 
 export default defineConfig({
 	/**

@@ -221,7 +221,7 @@ Key bits:
 1. Vite walks the import graph from `viteflow/main.ts`.
 2. `import.meta.glob(['/src/**/*.ts', '/src/**/*.tsx'], { eager: true })` is statically replaced with inline imports of every matching file. Every route module is now part of the graph.
 3. CSS imports are extracted, bundled, and handed to `cssInjectedByJsPlugin` which converts them to a `<style>` tag injection.
-4. esbuild minifies the JS.
+4. Oxc minifies the JS.
 5. Output: `dist/main.js` (IIFE, ~3KB+) and `dist/main.js.map` (sourcemap).
 
 ## Why these choices
@@ -231,7 +231,7 @@ Key bits:
 - Vite gives us fast transforms, source maps, and a websocket reload channel with very little setup.
 - Vite's plugin system is tiny and well-documented.
 - `import.meta.glob` is the killer feature — file-based routing without a custom build step.
-- esbuild is the underlying minifier already.
+- Minification (Oxc) and bundling (Rolldown) come built in.
 
 ### Why IIFE, not ESM?
 

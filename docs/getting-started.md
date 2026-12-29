@@ -38,7 +38,7 @@ You will see `vite`, `typescript`, `@types/node`, `@biomejs/biome`, and `vite-pl
 Open `viteflow.config.ts`:
 
 ```ts
-import { defineConfig } from './viteflow/config';
+import { defineConfig } from './viteflow/config.ts';
 
 export default defineConfig({
 	webflowStagingUrl: 'https://your-site.webflow.io',
