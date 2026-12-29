@@ -17,7 +17,6 @@ Full guides live in [`/docs`](./docs/README.md):
 - [Production](./docs/production.md) — building and deploying
 - [Recipes](./docs/recipes.md) — GSAP, jQuery, forms, lazy loading, more
 - [Troubleshooting](./docs/troubleshooting.md) — common errors and fixes
-- [Architecture](./docs/architecture.md) — internals and customization
 - [Scripts](./docs/scripts.md) — every `package.json` command
 
 ## Quickstart
@@ -42,17 +41,17 @@ Run dev:
 bun dev
 ```
 
-Browser opens `http://localhost:5173/` showing your Webflow staging site with localhost JS injected. Edits in `/src` trigger a full browser reload. Source maps point at original `.ts` and `.tsx` files.
+Browser opens `http://localhost:5173/` showing your Webflow staging site with localhost JS injected. TypeScript edits in `/src` reload the page; CSS edits apply in place. Source maps point at original `.ts` files.
 
 ## Routing snapshot
 
 | File | URL |
 |------|-----|
-| `src/_global.ts` or `.tsx` | every page (runs first) |
-| `src/index.ts` or `.tsx` | `/` |
-| `src/about.ts` or `.tsx` | `/about` |
-| `src/blog.ts` or `.tsx` | `/blog` |
-| `src/blog/[slug].ts` or `.tsx` | `/blog/:slug` |
+| `src/_global.ts` | every page (runs first) |
+| `src/index.ts` | `/` |
+| `src/about.ts` | `/about` |
+| `src/blog.ts` | `/blog` |
+| `src/blog/[slug].ts` | `/blog/:slug` |
 | `src/_lib/*` | not routes — private utility files (underscore prefix) |
 
 See [Routing](./docs/routing.md) for the full rules.
@@ -60,7 +59,7 @@ See [Routing](./docs/routing.md) for the full rules.
 ## Handler shape
 
 ```ts
-import type { RouteHandler } from '../viteflow/types';
+import type { RouteHandler } from '../viteflow/types.ts';
 
 const handler: RouteHandler = ({ params, path }) => {
 	// your DOM code, GSAP animations, event listeners, etc.
@@ -83,11 +82,11 @@ Single file `dist/main.js` (minified IIFE with embedded CSS) + `dist/main.js.map
 
 Three ways to ship the bundle to your Webflow site:
 
-- **Paste inline** — copy `dist/main.js` into Project Settings → Custom Code → Footer Code. Simplest, but capped by Webflow's Custom Code character limit.
-- **Host on a CDN** — upload `dist/main.js` anywhere (GitHub Pages, Cloudflare, Vercel, jsDelivr…) and reference it from Footer Code with `<script src="…" defer>`.
-- **`bun run deploy`** — builds, uploads the bundle to Webflow as a site asset, deletes the previous viteflow asset, and prints a `<script>` tag for you to paste into Footer Code. Requires `WEBFLOW_API_TOKEN` and `WEBFLOW_SITE_ID` in `.env.local` (token needs `assets:read` + `assets:write`).
+- **Paste inline** — copy `dist/main.js` into Project Settings → Custom Code → Footer Code, inside `<script data-viteflow-bundle>`. Simplest, but limited to 50,000 characters.
+- **Host on a CDN** — upload `dist/main.js` anywhere (GitHub Pages, Cloudflare, Vercel, jsDelivr…) and reference it from Footer Code with `<script src="…" data-viteflow-bundle defer></script>`.
+- **`bun run deploy`** — builds, uploads the bundle to Webflow as a site asset, and prints a `<script>` tag for you to paste into Footer Code. Requires `WEBFLOW_API_TOKEN` and `WEBFLOW_SITE_ID` in `.env.local` (token needs `assets:write`).
 
-`bun run deploy` tags emit a `data-viteflow-bundle` attribute, and `bun dev` strips matching tags from the proxied page so the deployed and dev bundles never run side-by-side.
+Keep the `data-viteflow-bundle` attribute on the tag: `bun dev` strips tags that have it, and without it the live and local bundles both run.
 
 See [Production](./docs/production.md) for the full walkthrough, cache-busting, rollback, and CI examples.
 
@@ -99,14 +98,15 @@ viteflow/                      # framework internals (don't edit)
   router.ts                    # match + dispatch
   types.ts                     # RouteHandler, RouteContext
   config.ts                    # ViteflowConfig + defineConfig
+  webflow.ts                   # onWebflowReady + Webflow globals
   plugin-webflow-proxy.ts      # Vite plugin: proxy + script injection
 src/                           # your code
-  _global.ts                   # runs everywhere (.tsx also supported)
+  _global.ts                   # runs everywhere
   styles.css                   # bundled into dist/main.js
   index.ts                     # /
   about.ts                     # /about
   blog.ts                      # /blog
-  blog/[slug].ts               # /blog/:slug (.tsx also supported)
+  blog/[slug].ts               # /blog/:slug
   _lib/                        # private utilities (underscore = ignored by router)
 viteflow.config.ts             # your staging URL + dev options
 vite.config.ts                 # Vite config (proxy + CSS inlining)
@@ -115,6 +115,10 @@ tsconfig.json                  # strict TS
 package.json
 docs/                          # full documentation
 ```
+
+## Coding agents
+
+Webflow's docs index is <https://developers.webflow.com/llms.txt>, and any docs URL returns markdown with `.md` appended. The Webflow site MCP server is <https://mcp.webflow.com/mcp>.
 
 ## License
 
