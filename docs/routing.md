@@ -127,6 +127,6 @@ The router logs to the browser console:
 
 - `[viteflow:global] page loaded: /some/path` — global handler ran
 - `[viteflow] no route matched for /some/path` — no handler matched (warning, dev only)
-- `[viteflow] handler error in /src/blog.ts (/blog)` — your handler threw, error follows
+- `[viteflow] handler error in /src/blog.ts` — your handler threw, error follows
 
 Errors in a handler do **not** stop the global handler from running and do not prevent the page from rendering. They are logged and isolated.

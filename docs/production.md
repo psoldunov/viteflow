@@ -121,18 +121,19 @@ bun run deploy
 You'll get output like:
 
 ```
-[viteflow] uploading bundle as Webflow asset…
-[viteflow] uploaded → https://cdn.prod.website-files.com/.../viteflow-bundle-1714583290000.js.txt
+[viteflow] uploading dist/main.js (3.0 KB)…
+
+Paste this over the old viteflow tag in Webflow → Site Settings → Custom Code →
+Footer Code, then save and publish:
 
 <script src="https://cdn.prod.website-files.com/.../viteflow-bundle-1714583290000.js.txt" data-viteflow-bundle defer></script>
 ```
-
-Paste that line over the viteflow tag already in your Footer Custom Code, save, publish.
 
 **How it works (and the one caveat):**
 
 - The bundle is uploaded as `viteflow-bundle-<timestamp>.js.txt`. Webflow's Assets API doesn't accept raw `.js`, but it accepts `.txt`. Browsers run `<script src="...txt">` tags fine because classic scripts don't strictly enforce JS MIME — but if Webflow's CDN ever starts sending `X-Content-Type-Options: nosniff` with `text/plain` for assets, this would stop working. Today (2026), it works reliably.
 - The asset filename includes a timestamp so each deploy gets a unique URL — no CDN cache invalidation gymnastics.
+
 #### Cache-busting
 
 If your CDN sets long `Cache-Control: max-age` headers, change the script URL each release:

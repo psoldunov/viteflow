@@ -29,8 +29,8 @@ const handler: RouteHandler = () => {
 	const button = document.querySelector('button');
 	if (!button) return;
 
-	onWebflowReady(async () => {
-		const ix3 = window.Webflow?.require('ix3');
+	onWebflowReady(async (webflow) => {
+		const ix3 = webflow.require('ix3');
 		await ix3?.ready();
 		button.addEventListener('click', () => ix3?.emit('my-event'));
 	});
